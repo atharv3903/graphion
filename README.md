@@ -1,0 +1,20 @@
+# Graphion
+
+Graphion is a C++20 routing engine for the OpenStreetMap road network around IIT Bombay.
+The engine was rebuilt from the original [Go course prototype](https://github.com/atharv3903/graphion).
+
+The commit dates reconstruct the July–November 2025 course timeline. The saved C++ implementation,
+map extract, and benchmark results come from the November 2026 rebuild.
+
+## Build
+
+Use a Linux C++20 toolchain, CMake 3.25 or newer, Ninja, pkg-config, and the MySQL client
+headers and library. Use a bootstrapped [vcpkg checkout](https://github.com/microsoft/vcpkg)
+for the dependencies in `vcpkg.json`.
+
+```sh
+export VCPKG_ROOT=/path/to/vcpkg
+cmake --preset release
+cmake --build --preset release
+ctest --preset release --output-on-failure
+```

@@ -1,0 +1,54 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/vcpkg_installed"
+      }
+    },
+    { "name": "debug",   "inherits": "base", "displayName": "GCC Debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" } },
+    { "name": "release", "inherits": "base", "displayName": "GCC RelWithDebInfo (-O2 -g), used for all measurements",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" } },
+    { "name": "tsan",    "inherits": "base", "displayName": "Clang 18 + ThreadSanitizer (instrumented deps; GCC 13 TSan fails on this kernel)",
+      "environment": { "CC": "clang-18", "CXX": "clang++-18" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "GRAPHION_SANITIZER": "thread",
+                          "CMAKE_C_COMPILER": "clang-18", "CMAKE_CXX_COMPILER": "clang++-18",
+                          "VCPKG_TARGET_TRIPLET": "x64-linux-tsan" } },
+    { "name": "asan",    "inherits": "base", "displayName": "GCC + Address/UB Sanitizer (instrumented deps)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "GRAPHION_SANITIZER": "address,undefined",
+                          "VCPKG_TARGET_TRIPLET": "x64-linux-asan" } },
+    { "name": "clang",   "inherits": "base", "displayName": "Clang 18 Debug (second compiler, catches different warnings)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_C_COMPILER": "clang-18", "CMAKE_CXX_COMPILER": "clang++-18" } }
+  ],
+  "buildPresets": [
+    { "name": "debug",   "configurePreset": "debug" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "tsan",    "configurePreset": "tsan" },
+    { "name": "asan",    "configurePreset": "asan" },
+    { "name": "clang",   "configurePreset": "clang" }
+  ],
+  "testPresets": [
+    { "name": "base-test", "hidden": true, "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "stopOnFailure": false } },
+    { "name": "debug",   "inherits": "base-test", "configurePreset": "debug" },
+    { "name": "release", "inherits": "base-test", "configurePreset": "release" },
+    { "name": "clang",   "inherits": "base-test", "configurePreset": "clang" },
+    { "name": "tsan",    "inherits": "base-test", "configurePreset": "tsan",
+      "environment": { "TSAN_OPTIONS": "halt_on_error=1 second_deadlock_stack=1 suppressions=${sourceDir}/sanitizers/tsan.supp" } },
+    { "name": "asan",    "inherits": "base-test", "configurePreset": "asan",
+      "environment": { "ASAN_OPTIONS": "detect_leaks=1 abort_on_error=1",
+                       "UBSAN_OPTIONS": "halt_on_error=1 print_stacktrace=1",
+                       "LSAN_OPTIONS": "suppressions=${sourceDir}/sanitizers/lsan.supp" } }
+  ]
+}

@@ -1,0 +1,6 @@
+# ThreadSanitizer suppressions.
+# Every entry must name a library we do not build ourselves and explain why. Never suppress our own code.
+#
+# libmysqlclient comes from apt and is not instrumented; TSan cannot see its internal synchronisation.
+# Each Connection is used by one thread at a time (enforced by the pool), so races inside it are not ours.
+race:libmysqlclient.so

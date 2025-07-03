@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 3.25)
+project(graphion VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(GRAPHION_WERROR "Treat warnings as errors" ON)
+set(GRAPHION_SANITIZER "" CACHE STRING "Sanitizer list passed to -fsanitize= (empty = none)")
+
+# ---- warnings and sanitizers (apply to our code only; dependencies come from vcpkg) ----
+add_compile_options(-Wall -Wextra -Wshadow -Wnon-virtual-dtor -Wold-style-cast -Wcast-align
+                    -Wunused -Woverloaded-virtual -Wnull-dereference -Wdouble-promotion)
+if(GRAPHION_WERROR)
+  add_compile_options(-Werror)
+endif()
+if(GRAPHION_SANITIZER)
+  add_compile_options(-fsanitize=${GRAPHION_SANITIZER} -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=${GRAPHION_SANITIZER})
+endif()
+
+# ---- dependencies ----
+find_package(Threads REQUIRED)
+find_package(Drogon CONFIG REQUIRED)
+find_package(fmt CONFIG REQUIRED)
+find_package(CLI11 CONFIG REQUIRED)
+find_package(GTest CONFIG REQUIRED)
+find_package(benchmark CONFIG REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(MYSQLCLIENT REQUIRED IMPORTED_TARGET mysqlclient)   # system libmysqlclient (apt)
+
+# ---- core library: everything except main(), so tests and tools link the same code ----
+add_library(graphion_core STATIC
+  src/util/stats.cpp
+  src/util/build_info.cpp
+)
+target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(graphion_core PUBLIC PkgConfig::MYSQLCLIENT fmt::fmt CLI11::CLI11 Threads::Threads)
+set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+  GRAPHION_STAGE=1
+  GRAPHION_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+  GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
+
+# ---- server ----
+
+# ---- tools ----
+
+# ---- tests ----
+enable_testing()
+include(GoogleTest)
+
+add_executable(unit_tests tests/unit/test_stats.cpp)
+target_link_libraries(unit_tests PRIVATE graphion_core GTest::gtest GTest::gtest_main)
+# A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
+gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
+
+# ---- benchmarks ----
