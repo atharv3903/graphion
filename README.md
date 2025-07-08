@@ -18,3 +18,10 @@ cmake --preset release
 cmake --build --preset release
 ctest --preset release --output-on-failure
 ```
+
+Start the development HTTP server and check liveness.
+
+```sh
+build/release/graphion-server --host 127.0.0.1 --port 8080
+curl -f http://127.0.0.1:8080/healthz
+```

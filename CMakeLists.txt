@@ -32,6 +32,7 @@ pkg_check_modules(MYSQLCLIENT REQUIRED IMPORTED_TARGET mysqlclient)   # system l
 # ---- core library: everything except main(), so tests and tools link the same code ----
 add_library(graphion_core STATIC
   src/util/stats.cpp
+  src/config/config.cpp
   src/util/build_info.cpp
 )
 target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -42,6 +43,8 @@ set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
   GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
 
 # ---- server ----
+add_executable(graphion-server src/main.cpp)
+target_link_libraries(graphion-server PRIVATE graphion_core Drogon::Drogon)
 
 # ---- tools ----
 
@@ -49,7 +52,10 @@ set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
 enable_testing()
 include(GoogleTest)
 
-add_executable(unit_tests tests/unit/test_stats.cpp)
+add_executable(unit_tests
+  tests/unit/test_stats.cpp
+  tests/unit/test_config.cpp
+)
 target_link_libraries(unit_tests PRIVATE graphion_core GTest::gtest GTest::gtest_main)
 # A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
 gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
