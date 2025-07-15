@@ -31,6 +31,8 @@ pkg_check_modules(MYSQLCLIENT REQUIRED IMPORTED_TARGET mysqlclient)   # system l
 
 # ---- core library: everything except main(), so tests and tools link the same code ----
 add_library(graphion_core STATIC
+  src/store/mysql.cpp
+  src/store/db_pool.cpp
   src/util/stats.cpp
   src/config/config.cpp
   src/util/build_info.cpp
@@ -47,17 +49,24 @@ add_executable(graphion-server src/main.cpp)
 target_link_libraries(graphion-server PRIVATE graphion_core Drogon::Drogon)
 
 # ---- tools ----
+add_executable(dbprobe tools/dbprobe.cpp)
+target_link_libraries(dbprobe PRIVATE graphion_core)
 
 # ---- tests ----
 enable_testing()
 include(GoogleTest)
 
 add_executable(unit_tests
+  tests/unit/test_blocking_pool.cpp
   tests/unit/test_stats.cpp
   tests/unit/test_config.cpp
 )
 target_link_libraries(unit_tests PRIVATE graphion_core GTest::gtest GTest::gtest_main)
 # A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
 gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
+
+add_executable(integration_tests tests/integration/test_mysql.cpp tests/integration/test_db_pool.cpp)
+target_link_libraries(integration_tests PRIVATE graphion_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(integration_tests PROPERTIES LABELS integration SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
 
 # ---- benchmarks ----

@@ -1,0 +1,31 @@
+# MySQL 8.4 LTS for development and measurements.
+# Credentials come from deploy/.env, generated locally by scripts/db_up.sh (random passwords, never committed).
+name: graphion-stage1
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: graphion-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: graphion
+      MYSQL_USER: graphion
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      - "127.0.0.1:3307:3306"   # 3307 on the host avoids clashing with any local MySQL on 3306
+    command:
+      # Settings are explicit because later measurements depend on them.
+      - --innodb-buffer-pool-size=512M   # graph tables fit in memory: we measure the protocol, not disk
+      - --max-connections=300
+      - --skip-name-resolve               # no reverse-DNS lookup on every new connection
+      - --performance-schema=ON
+    volumes:
+      - graphion-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+volumes:
+  graphion-mysql-data:
