@@ -33,6 +33,7 @@ pkg_check_modules(MYSQLCLIENT REQUIRED IMPORTED_TARGET mysqlclient)   # system l
 add_library(graphion_core STATIC
   src/store/mysql.cpp
   src/store/db_pool.cpp
+  src/util/worker_pool.cpp
   src/util/stats.cpp
   src/config/config.cpp
   src/util/build_info.cpp
@@ -45,7 +46,7 @@ set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
   GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
 
 # ---- server ----
-add_executable(graphion-server src/main.cpp)
+add_executable(graphion-server src/main.cpp src/api/health.cpp)
 target_link_libraries(graphion-server PRIVATE graphion_core Drogon::Drogon)
 
 # ---- tools ----
@@ -58,6 +59,7 @@ include(GoogleTest)
 
 add_executable(unit_tests
   tests/unit/test_blocking_pool.cpp
+  tests/unit/test_worker_pool.cpp
   tests/unit/test_stats.cpp
   tests/unit/test_config.cpp
 )
@@ -70,3 +72,5 @@ target_link_libraries(integration_tests PRIVATE graphion_core GTest::gtest GTest
 gtest_discover_tests(integration_tests PROPERTIES LABELS integration SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
 
 # ---- benchmarks ----
+add_executable(bench_pools bench/bench_pools.cpp)
+target_link_libraries(bench_pools PRIVATE graphion_core benchmark::benchmark)

@@ -1,0 +1,1 @@
+{"db":{"acquires":570246,"capacity":16,"created":8,"discarded":0,"idle":8,"timeouts":0,"total":8,"waits":0},"workers":{"completed":570238,"failed":0,"queue_capacity":4096,"queued":0,"rejected":0,"submitted":570238,"threads":8}}
