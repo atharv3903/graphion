@@ -6,6 +6,10 @@ The engine was rebuilt from the original [Go course prototype](https://github.co
 The commit dates reconstruct the July–November 2025 course timeline. The saved C++ implementation,
 map extract, and benchmark results come from the November 2026 rebuild.
 
+The bundled road extract is © OpenStreetMap contributors under the
+[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+[Data provenance](data/SOURCE.md) records the source, fetch date, query, and checksum.
+
 ## Build
 
 Use a Linux C++20 toolchain, CMake 3.25 or newer, Ninja, pkg-config, and the MySQL client

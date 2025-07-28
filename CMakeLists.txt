@@ -28,6 +28,12 @@ find_package(GTest CONFIG REQUIRED)
 find_package(benchmark CONFIG REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MYSQLCLIENT REQUIRED IMPORTED_TARGET mysqlclient)   # system libmysqlclient (apt)
+# libosmium is header-only; reading OSM files needs its compression and XML libraries.
+find_path(OSMIUM_INCLUDE_DIR osmium/version.hpp REQUIRED)
+find_package(EXPAT REQUIRED)
+find_package(BZip2 REQUIRED)
+find_package(ZLIB REQUIRED)
+find_package(lz4 CONFIG REQUIRED)
 
 # ---- core library: everything except main(), so tests and tools link the same code ----
 add_library(graphion_core STATIC
@@ -37,11 +43,12 @@ add_library(graphion_core STATIC
   src/util/stats.cpp
   src/config/config.cpp
   src/util/build_info.cpp
+  src/graph/geo.cpp
 )
 target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(graphion_core PUBLIC PkgConfig::MYSQLCLIENT fmt::fmt CLI11::CLI11 Threads::Threads)
 set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  GRAPHION_STAGE=1
+  GRAPHION_STAGE=2
   GRAPHION_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
   GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
 
@@ -49,9 +56,19 @@ set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
 add_executable(graphion-server src/main.cpp src/api/health.cpp)
 target_link_libraries(graphion-server PRIVATE graphion_core Drogon::Drogon)
 
+# ---- ingest library: OSM -> graph, export, DB load (offline only; the server never links osmium) ----
+add_library(graphion_ingest STATIC src/ingest/osm_rules.cpp)
+target_include_directories(graphion_ingest SYSTEM PUBLIC ${OSMIUM_INCLUDE_DIR})
+target_link_libraries(graphion_ingest PUBLIC graphion_core EXPAT::EXPAT BZip2::BZip2 ZLIB::ZLIB lz4::lz4)
+
 # ---- tools ----
 add_executable(dbprobe tools/dbprobe.cpp)
 target_link_libraries(dbprobe PRIVATE graphion_core)
+
+# Paths used by tests to find fixtures, the schema and the shared OSM extract.
+set(GRAPHION_TEST_DEFS
+  GRAPHION_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  GRAPHION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 # ---- tests ----
 enable_testing()
@@ -62,14 +79,23 @@ add_executable(unit_tests
   tests/unit/test_worker_pool.cpp
   tests/unit/test_stats.cpp
   tests/unit/test_config.cpp
+  tests/unit/test_geo.cpp
+  tests/unit/test_osm_rules.cpp
 )
-target_link_libraries(unit_tests PRIVATE graphion_core GTest::gtest GTest::gtest_main)
+target_link_libraries(unit_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
+target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
 # A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
 gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
 
-add_executable(integration_tests tests/integration/test_mysql.cpp tests/integration/test_db_pool.cpp)
-target_link_libraries(integration_tests PRIVATE graphion_core GTest::gtest GTest::gtest_main)
+add_executable(integration_tests
+  tests/integration/test_mysql.cpp
+  tests/integration/test_db_pool.cpp
+)
+target_link_libraries(integration_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
+target_compile_definitions(integration_tests PRIVATE ${GRAPHION_TEST_DEFS})
 gtest_discover_tests(integration_tests PROPERTIES LABELS integration SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
+
+# Tests on the real IITB extract (skipped if data/iitb.osm is absent). Slower: whole-graph checks.
 
 # ---- benchmarks ----
 add_executable(bench_pools bench/bench_pools.cpp)
