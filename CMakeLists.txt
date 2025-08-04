@@ -44,6 +44,8 @@ add_library(graphion_core STATIC
   src/config/config.cpp
   src/util/build_info.cpp
   src/graph/geo.cpp
+  src/graph/csr_graph.cpp
+  src/graph/oracle.cpp
 )
 target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(graphion_core PUBLIC PkgConfig::MYSQLCLIENT fmt::fmt CLI11::CLI11 Threads::Threads)
@@ -57,7 +59,10 @@ add_executable(graphion-server src/main.cpp src/api/health.cpp)
 target_link_libraries(graphion-server PRIVATE graphion_core Drogon::Drogon)
 
 # ---- ingest library: OSM -> graph, export, DB load (offline only; the server never links osmium) ----
-add_library(graphion_ingest STATIC src/ingest/osm_rules.cpp)
+add_library(graphion_ingest STATIC
+  src/ingest/osm_rules.cpp
+  src/ingest/scc.cpp
+)
 target_include_directories(graphion_ingest SYSTEM PUBLIC ${OSMIUM_INCLUDE_DIR})
 target_link_libraries(graphion_ingest PUBLIC graphion_core EXPAT::EXPAT BZip2::BZip2 ZLIB::ZLIB lz4::lz4)
 
@@ -80,7 +85,9 @@ add_executable(unit_tests
   tests/unit/test_stats.cpp
   tests/unit/test_config.cpp
   tests/unit/test_geo.cpp
+  tests/unit/test_csr_graph.cpp
   tests/unit/test_osm_rules.cpp
+  tests/unit/test_scc.cpp
 )
 target_link_libraries(unit_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
