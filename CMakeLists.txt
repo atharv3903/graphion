@@ -62,6 +62,8 @@ target_link_libraries(graphion-server PRIVATE graphion_core Drogon::Drogon)
 add_library(graphion_ingest STATIC
   src/ingest/osm_rules.cpp
   src/ingest/scc.cpp
+  src/ingest/build_graph.cpp
+  src/ingest/export.cpp
 )
 target_include_directories(graphion_ingest SYSTEM PUBLIC ${OSMIUM_INCLUDE_DIR})
 target_link_libraries(graphion_ingest PUBLIC graphion_core EXPAT::EXPAT BZip2::BZip2 ZLIB::ZLIB lz4::lz4)
@@ -69,6 +71,8 @@ target_link_libraries(graphion_ingest PUBLIC graphion_core EXPAT::EXPAT BZip2::B
 # ---- tools ----
 add_executable(dbprobe tools/dbprobe.cpp)
 target_link_libraries(dbprobe PRIVATE graphion_core)
+add_executable(ingest tools/ingest.cpp)
+target_link_libraries(ingest PRIVATE graphion_ingest)
 
 # Paths used by tests to find fixtures, the schema and the shared OSM extract.
 set(GRAPHION_TEST_DEFS
@@ -88,6 +92,7 @@ add_executable(unit_tests
   tests/unit/test_csr_graph.cpp
   tests/unit/test_osm_rules.cpp
   tests/unit/test_scc.cpp
+  tests/unit/test_ingest_fixture.cpp
 )
 target_link_libraries(unit_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
@@ -103,6 +108,11 @@ target_compile_definitions(integration_tests PRIVATE ${GRAPHION_TEST_DEFS})
 gtest_discover_tests(integration_tests PROPERTIES LABELS integration SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
 
 # Tests on the real IITB extract (skipped if data/iitb.osm is absent). Slower: whole-graph checks.
+add_executable(data_tests tests/data/test_real_graph.cpp)
+target_link_libraries(data_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
+target_compile_definitions(data_tests PRIVATE ${GRAPHION_TEST_DEFS})
+gtest_discover_tests(data_tests PROPERTIES LABELS data SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]"
+                     DISCOVERY_TIMEOUT 60)
 
 # ---- benchmarks ----
 add_executable(bench_pools bench/bench_pools.cpp)
