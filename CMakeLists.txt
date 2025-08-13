@@ -64,6 +64,7 @@ add_library(graphion_ingest STATIC
   src/ingest/scc.cpp
   src/ingest/build_graph.cpp
   src/ingest/export.cpp
+  src/ingest/db_loader.cpp
 )
 target_include_directories(graphion_ingest SYSTEM PUBLIC ${OSMIUM_INCLUDE_DIR})
 target_link_libraries(graphion_ingest PUBLIC graphion_core EXPAT::EXPAT BZip2::BZip2 ZLIB::ZLIB lz4::lz4)
@@ -73,6 +74,10 @@ add_executable(dbprobe tools/dbprobe.cpp)
 target_link_libraries(dbprobe PRIVATE graphion_core)
 add_executable(ingest tools/ingest.cpp)
 target_link_libraries(ingest PRIVATE graphion_ingest)
+add_executable(load_graph tools/load_graph.cpp)
+target_link_libraries(load_graph PRIVATE graphion_ingest)
+add_executable(adjprobe tools/adjprobe.cpp)
+target_link_libraries(adjprobe PRIVATE graphion_core)
 
 # Paths used by tests to find fixtures, the schema and the shared OSM extract.
 set(GRAPHION_TEST_DEFS
@@ -99,10 +104,8 @@ target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
 # A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
 gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
 
-add_executable(integration_tests
-  tests/integration/test_mysql.cpp
-  tests/integration/test_db_pool.cpp
-)
+add_executable(integration_tests tests/integration/test_mysql.cpp tests/integration/test_db_pool.cpp
+                                 tests/integration/test_load_graph.cpp)
 target_link_libraries(integration_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(integration_tests PRIVATE ${GRAPHION_TEST_DEFS})
 gtest_discover_tests(integration_tests PROPERTIES LABELS integration SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")

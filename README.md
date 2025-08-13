@@ -32,3 +32,10 @@ Source the generated environment before running database-backed tests.
 bash scripts/db_up.sh
 source scripts/env.sh
 ```
+
+Load the bundled road network into the local database.
+
+```sh
+bash scripts/build_graph.sh release
+ctest --preset release --output-on-failure
+```

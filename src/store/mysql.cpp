@@ -108,6 +108,10 @@ Connection::Connection(const ConnParams& p) {
   mysql_options(h_, MYSQL_SET_CHARSET_NAME, "utf8mb4");
   unsigned proto = MYSQL_PROTOCOL_TCP;
   mysql_options(h_, MYSQL_OPT_PROTOCOL, &proto);
+  if (p.local_infile) {
+    unsigned on = 1;
+    mysql_options(h_, MYSQL_OPT_LOCAL_INFILE, &on);
+  }
   if (!p.tls) {
     unsigned ssl_mode = SSL_MODE_DISABLED;
     mysql_options(h_, MYSQL_OPT_SSL_MODE, &ssl_mode);

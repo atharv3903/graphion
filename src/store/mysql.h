@@ -38,6 +38,10 @@ struct ConnParams {
   unsigned read_timeout_s = 5;   // per network read; bounds how long a dead server can block a thread
   unsigned write_timeout_s = 5;
   bool tls = false;              // dev setup: plaintext over loopback; see docs/CONCEPTS.md (auth gotcha)
+  // Allow LOAD DATA LOCAL INFILE (client reads the file and streams it). Off by default: a
+  // malicious server could ask a client with this enabled to send arbitrary local files, so only
+  // the offline loader tool turns it on.
+  bool local_infile = false;
 };
 
 class Error : public std::runtime_error {

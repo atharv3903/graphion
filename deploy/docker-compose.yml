@@ -1,6 +1,8 @@
 # MySQL 8.4 LTS for development and measurements.
 # Credentials come from deploy/.env, generated locally by scripts/db_up.sh (random passwords, never committed).
-name: graphion-stage1
+# Project name shared by stage 2 onward (stage 1 used "graphion-stage1"; scripts/db_up.sh replaces
+# its container, whose volume is left untouched). One MySQL instance serves whichever stage runs.
+name: graphion
 
 services:
   mysql:
@@ -19,8 +21,10 @@ services:
       - --max-connections=300
       - --skip-name-resolve               # no reverse-DNS lookup on every new connection
       - --performance-schema=ON
+      - --local-infile=1                  # allow LOAD DATA LOCAL (bulk graph load); client must opt in too
     volumes:
       - graphion-mysql-data:/var/lib/mysql
+      - ./initdb:/docker-entrypoint-initdb.d:ro   # runs once, when the data volume is first created
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 2s

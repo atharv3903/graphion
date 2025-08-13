@@ -1,0 +1,9 @@
+{
+ "read":{"osm_nodes":86275,"osm_ways":17088},
+ "filter":{"ways_kept":8431,"ways_rejected":8657,"ways_missing_location":0,"ways_oneway":2278,"ways_with_maxspeed":128,"way_node_refs":51909,"distinct_way_nodes":40294},
+ "contract":{"graph_nodes":12266,"edges_raw":25889,"self_loops_dropped":91,"parallel_dropped":223},
+ "scc":{"components":368,"largest":11595,"nodes_dropped":671,"edges_dropped":913},
+ "final":{"nodes":11595,"edges":24662,"total_length_km":2037.5,"avg_out_degree":2.127},
+ "locality":{"hilbert":{"same_block_frac":0.8870,"mean_abs_id_gap":75.0,"block_pairs_per_1k_edges":22},"osm_id_order":{"same_block_frac":0.4106,"mean_abs_id_gap":2321.4,"block_pairs_per_1k_edges":211},"random_order":{"same_block_frac":0.0117,"mean_abs_id_gap":3885.7,"block_pairs_per_1k_edges":318}},
+ "seconds":{"read":0.091,"build":0.010,"scc":0.001,"order":0.007,"total":0.110}
+}
