@@ -134,8 +134,15 @@ Connection::Connection(const ConnParams& p) {
 Connection::~Connection() {
   if (h_) {
     ensure_thread_init();
+    statements_.clear();  // statements must be closed while the connection still exists
     mysql_close(h_);
   }
+}
+
+Statement& Connection::prepared(const std::string& sql) {
+  auto it = statements_.find(sql);
+  if (it == statements_.end()) it = statements_.emplace(sql, std::make_unique<Statement>(*this, sql)).first;
+  return *it->second;
 }
 
 void Connection::fail(const char* context) {

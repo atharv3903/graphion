@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -103,6 +104,9 @@ class Connection {
   std::uint64_t execute(std::string_view sql);   // statement without result; returns affected rows
   Result query(std::string_view sql);            // text protocol, buffered result
   std::unique_ptr<Statement> prepare(std::string_view sql);
+  // Prepared once per connection and reused: the hot adjacency query is parsed once per pooled
+  // connection instead of once per request. Owned by the connection (closed before it).
+  Statement& prepared(const std::string& sql);
 
   bool broken() const noexcept { return broken_; }  // a connection-lost error was observed
   unsigned long server_thread_id();               // MySQL connection id (used by tests to KILL it)
@@ -112,6 +116,7 @@ class Connection {
   [[noreturn]] void fail(const char* context);
   MYSQL* h_ = nullptr;
   bool broken_ = false;
+  std::unordered_map<std::string, std::unique_ptr<Statement>> statements_;
 };
 
 // Server-side prepared statement. Parameters and results are bound with typed buffers,

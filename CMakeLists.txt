@@ -17,6 +17,12 @@ endif()
 if(GRAPHION_SANITIZER)
   add_compile_options(-fsanitize=${GRAPHION_SANITIZER} -fno-omit-frame-pointer -g)
   add_link_options(-fsanitize=${GRAPHION_SANITIZER})
+  # GCC's flow-sensitive warnings give false positives on sanitizer-instrumented code (seen in stage 3
+  # inside libstdc++'s std::function/std::regex and memmove). Keep them visible, but not fatal, and only
+  # for GCC sanitizer builds; the debug/release/clang builds still treat every warning as an error.
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    add_compile_options(-Wno-error=maybe-uninitialized -Wno-error=array-bounds)
+  endif()
 endif()
 
 # ---- dependencies ----
@@ -46,16 +52,24 @@ add_library(graphion_core STATIC
   src/graph/geo.cpp
   src/graph/csr_graph.cpp
   src/graph/oracle.cpp
+  src/obs/metrics.cpp
+  src/store/graph_store.cpp
+  src/cache/adj_cache.cpp
+  src/search/adjacency.cpp
+  src/search/dijkstra.cpp
 )
 target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(graphion_core PUBLIC PkgConfig::MYSQLCLIENT fmt::fmt CLI11::CLI11 Threads::Threads)
 set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  GRAPHION_STAGE=2
+  GRAPHION_STAGE=3
   GRAPHION_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
   GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
 
 # ---- server ----
-add_executable(graphion-server src/main.cpp src/api/health.cpp)
+add_executable(graphion-server
+  src/main.cpp
+  src/api/health.cpp
+)
 target_link_libraries(graphion-server PRIVATE graphion_core Drogon::Drogon)
 
 # ---- ingest library: OSM -> graph, export, DB load (offline only; the server never links osmium) ----
@@ -98,17 +112,25 @@ add_executable(unit_tests
   tests/unit/test_osm_rules.cpp
   tests/unit/test_scc.cpp
   tests/unit/test_ingest_fixture.cpp
+  tests/unit/test_metrics.cpp
+  tests/unit/test_dijkstra.cpp
 )
 target_link_libraries(unit_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
 # A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
 gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
 
-add_executable(integration_tests tests/integration/test_mysql.cpp tests/integration/test_db_pool.cpp
-                                 tests/integration/test_load_graph.cpp)
+add_executable(integration_tests
+  tests/integration/test_mysql.cpp
+  tests/integration/test_db_pool.cpp
+  tests/integration/test_load_graph.cpp
+)
 target_link_libraries(integration_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(integration_tests PRIVATE ${GRAPHION_TEST_DEFS})
-gtest_discover_tests(integration_tests PROPERTIES LABELS integration SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
+# Integration tests share one MySQL database (graphion_test) and several of them drop/reload its tables;
+# ctest runs tests in parallel processes, so they hold a common resource lock and never overlap.
+gtest_discover_tests(integration_tests PROPERTIES LABELS integration SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]"
+                     RESOURCE_LOCK graphion_test_db)
 
 # Tests on the real IITB extract (skipped if data/iitb.osm is absent). Slower: whole-graph checks.
 add_executable(data_tests tests/data/test_real_graph.cpp)
