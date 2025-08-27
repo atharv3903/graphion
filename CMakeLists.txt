@@ -55,6 +55,7 @@ add_library(graphion_core STATIC
   src/obs/metrics.cpp
   src/store/graph_store.cpp
   src/cache/adj_cache.cpp
+  src/cache/route_cache.cpp
   src/search/adjacency.cpp
   src/search/dijkstra.cpp
 )
@@ -113,7 +114,9 @@ add_executable(unit_tests
   tests/unit/test_scc.cpp
   tests/unit/test_ingest_fixture.cpp
   tests/unit/test_metrics.cpp
+  tests/unit/test_caches.cpp
   tests/unit/test_dijkstra.cpp
+  tests/unit/test_stale_fill_race.cpp
 )
 target_link_libraries(unit_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
