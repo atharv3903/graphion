@@ -23,6 +23,12 @@ struct ServerConfig {
   unsigned db_acquire_timeout_ms = 200;
   std::string log_level = "warn";
   mysql::ConnParams db;
+  // stage 3: routing
+  std::size_t adj_entries = 2048;      // tier-2 adjacency cache capacity (entries = nodes)
+  std::size_t route_entries = 65536;   // tier-1 route cache capacity
+  bool route_cache = true;             // --no-route-cache disables tier 1 (experiments)
+  bool epoch_checked_fills = true;     // --no-fill-check reproduces v1's stale-fill race (experiments only)
+  bool enable_debug = false;           // exposes POST /debug/cache/clear
 };
 
 struct ParseExit {  // returned when parsing printed help or an error

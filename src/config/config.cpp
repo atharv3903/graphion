@@ -29,7 +29,13 @@ std::variant<ServerConfig, ParseExit> parse_config(const std::vector<std::string
   cfg.db.port = 3307;
   apply_env(cfg);  // env provides defaults; flags override
 
-  CLI::App app{"graphion-server: multi-tier routing engine (stage 1 skeleton)"};
+  CLI::App app{"graphion-server: multi-tier routing engine (stage 3)"};
+  bool no_route_cache = false, no_fill_check = false;
+  app.add_option("--adj-entries", cfg.adj_entries, "Adjacency cache capacity (nodes)")->check(CLI::Range(1, 1 << 26));
+  app.add_option("--route-entries", cfg.route_entries, "Route cache capacity")->check(CLI::Range(1, 1 << 26));
+  app.add_flag("--no-route-cache", no_route_cache, "Disable the route cache (tier 1)");
+  app.add_flag("--no-fill-check", no_fill_check, "Disable epoch-checked cache fills (reproduces v1's race)");
+  app.add_flag("--enable-debug", cfg.enable_debug, "Enable /debug/cache/clear");
   app.add_option("--host", cfg.listen_host, "Listen address");
   app.add_option("--port", cfg.port, "Listen port")->check(CLI::Range(1, 65535));
   app.add_option("--io-threads", cfg.io_threads, "HTTP event-loop threads")->check(CLI::Range(1, 256));
@@ -52,16 +58,19 @@ std::variant<ServerConfig, ParseExit> parse_config(const std::vector<std::string
     return ParseExit{e.get_exit_code(), e.get_exit_code() == 0 ? app.help() : std::string(e.what())};
   }
   if (cfg.db_prewarm > cfg.db_pool_size) cfg.db_prewarm = cfg.db_pool_size;
+  cfg.route_cache = !no_route_cache;
+  cfg.epoch_checked_fills = !no_fill_check;
   return cfg;
 }
 
 std::string describe(const ServerConfig& c) {
   return fmt::format(
       "listen={}:{} io_threads={} workers={} queue_capacity={} db={}@{}:{}/{} pool={} prewarm={} "
-      "acquire_timeout_ms={} password={}",
+      "acquire_timeout_ms={} password={} adj_entries={} route_entries={} route_cache={} fill_check={} debug={}",
       c.listen_host, c.port, c.io_threads, c.workers, c.queue_capacity, c.db.user, c.db.host, c.db.port,
       c.db.database, c.db_pool_size, c.db_prewarm, c.db_acquire_timeout_ms,
-      c.db.password.empty() ? "(empty)" : "(set)");
+      c.db.password.empty() ? "(empty)" : "(set)", c.adj_entries, c.route_entries, c.route_cache,
+      c.epoch_checked_fills, c.enable_debug);
 }
 
 }  // namespace graphion

@@ -39,3 +39,10 @@ Load the bundled road network into the local database.
 bash scripts/build_graph.sh release
 ctest --preset release --output-on-failure
 ```
+
+Start the server on localhost and query a route by graph node ID.
+
+```sh
+build/release/graphion-server --host 127.0.0.1 --port 8080
+curl -fsS 'http://127.0.0.1:8080/v1/route?src=100&dst=9000'
+```

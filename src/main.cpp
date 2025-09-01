@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "api/health.h"
+#include "api/route_api.h"
+#include "obs/metrics.h"
+#include "service/route_service.h"
 #include "config/config.h"
 #include "store/db_pool.h"
 #include "store/mysql.h"
@@ -62,8 +65,34 @@ int main(int argc, char** argv) {
     WorkerPool workers(cfg.workers, cfg.queue_capacity,
                        [](std::size_t) { mysql::ensure_thread_init(); });
 
+    obs::Registry metrics;
+    RouteServiceConfig scfg;
+    scfg.adj_entries = cfg.adj_entries;
+    scfg.route_entries = cfg.route_entries;
+    scfg.route_cache = cfg.route_cache;
+    scfg.epoch_checked_fills = cfg.epoch_checked_fills;
+    scfg.db_acquire_timeout_ms = cfg.db_acquire_timeout_ms;
+    RouteService service(db, scfg, metrics);
+    try {
+      service.init();
+      std::printf("graph: %u nodes, %u edges (from graph_meta)\n", service.node_count(), service.meta().edge_count);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "cannot read the graph from MySQL: %s\n", e.what());
+      return 2;  // routing without a graph is meaningless: fail fast
+    }
+    metrics.gauge_fn("graphion_worker_queue_depth", "Tasks waiting for a worker",
+                     [&workers] { return static_cast<double>(workers.stats().queued); });
+    metrics.counter_fn("graphion_worker_rejected_total", "Tasks rejected because the queue was full",
+                       [&workers] { return static_cast<double>(workers.stats().rejected); });
+    metrics.gauge_fn("graphion_db_pool_connections", "MySQL connections open",
+                     [&db] { return static_cast<double>(db.stats().total); });
+    metrics.counter_fn("graphion_db_pool_waits_total", "Acquires that had to wait for a connection",
+                       [&db] { return static_cast<double>(db.stats().waits); });
+
     AppContext ctx{cfg, db, workers};
     register_health_routes(ctx);
+    RouteApiContext rctx{cfg, service, workers, metrics};
+    register_route_routes(rctx);
 
     drogon::app()
         .setLogLevel(to_drogon_level(cfg.log_level))

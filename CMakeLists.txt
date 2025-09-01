@@ -58,6 +58,7 @@ add_library(graphion_core STATIC
   src/cache/route_cache.cpp
   src/search/adjacency.cpp
   src/search/dijkstra.cpp
+  src/service/route_service.cpp
 )
 target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(graphion_core PUBLIC PkgConfig::MYSQLCLIENT fmt::fmt CLI11::CLI11 Threads::Threads)
@@ -67,10 +68,7 @@ set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
   GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
 
 # ---- server ----
-add_executable(graphion-server
-  src/main.cpp
-  src/api/health.cpp
-)
+add_executable(graphion-server src/main.cpp src/api/health.cpp src/api/route_api.cpp)
 target_link_libraries(graphion-server PRIVATE graphion_core Drogon::Drogon)
 
 # ---- ingest library: OSM -> graph, export, DB load (offline only; the server never links osmium) ----
@@ -93,6 +91,8 @@ add_executable(load_graph tools/load_graph.cpp)
 target_link_libraries(load_graph PRIVATE graphion_ingest)
 add_executable(adjprobe tools/adjprobe.cpp)
 target_link_libraries(adjprobe PRIVATE graphion_core)
+add_executable(route_bench tools/route_bench.cpp)
+target_link_libraries(route_bench PRIVATE graphion_core)
 
 # Paths used by tests to find fixtures, the schema and the shared OSM extract.
 set(GRAPHION_TEST_DEFS
@@ -123,11 +123,8 @@ target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
 # A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
 gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
 
-add_executable(integration_tests
-  tests/integration/test_mysql.cpp
-  tests/integration/test_db_pool.cpp
-  tests/integration/test_load_graph.cpp
-)
+add_executable(integration_tests tests/integration/test_mysql.cpp tests/integration/test_db_pool.cpp
+                                 tests/integration/test_load_graph.cpp tests/integration/test_route_service.cpp)
 target_link_libraries(integration_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(integration_tests PRIVATE ${GRAPHION_TEST_DEFS})
 # Integration tests share one MySQL database (graphion_test) and several of them drop/reload its tables;
@@ -136,7 +133,7 @@ gtest_discover_tests(integration_tests PROPERTIES LABELS integration SKIP_REGULA
                      RESOURCE_LOCK graphion_test_db)
 
 # Tests on the real IITB extract (skipped if data/iitb.osm is absent). Slower: whole-graph checks.
-add_executable(data_tests tests/data/test_real_graph.cpp)
+add_executable(data_tests tests/data/test_real_graph.cpp tests/data/test_real_routes.cpp)
 target_link_libraries(data_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(data_tests PRIVATE ${GRAPHION_TEST_DEFS})
 gtest_discover_tests(data_tests PROPERTIES LABELS data SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]"
