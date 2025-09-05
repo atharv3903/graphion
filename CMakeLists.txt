@@ -63,7 +63,7 @@ add_library(graphion_core STATIC
 target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(graphion_core PUBLIC PkgConfig::MYSQLCLIENT fmt::fmt CLI11::CLI11 Threads::Threads)
 set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  GRAPHION_STAGE=3
+  GRAPHION_STAGE=4
   GRAPHION_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
   GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
 
@@ -94,6 +94,17 @@ target_link_libraries(adjprobe PRIVATE graphion_core)
 add_executable(route_bench tools/route_bench.cpp)
 target_link_libraries(route_bench PRIVATE graphion_core)
 
+# ---- load generator (stage 4): independent of the server code except for being HTTP-compatible ----
+add_library(graphion_loadgen STATIC
+  src/loadgen/histogram.cpp
+  src/loadgen/http.cpp
+  src/loadgen/workload.cpp
+)
+target_include_directories(graphion_loadgen PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(graphion_loadgen PUBLIC Threads::Threads fmt::fmt)
+
+# Offline replay of E1's request streams (distinct pairs per phase), to explain the server's counts.
+
 # Paths used by tests to find fixtures, the schema and the shared OSM extract.
 set(GRAPHION_TEST_DEFS
   GRAPHION_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
@@ -117,8 +128,9 @@ add_executable(unit_tests
   tests/unit/test_caches.cpp
   tests/unit/test_dijkstra.cpp
   tests/unit/test_stale_fill_race.cpp
+  tests/unit/test_loadgen_parts.cpp
 )
-target_link_libraries(unit_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
+target_link_libraries(unit_tests PRIVATE graphion_ingest graphion_loadgen GTest::gtest GTest::gtest_main)
 target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
 # A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
 gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
@@ -138,6 +150,9 @@ target_link_libraries(data_tests PRIVATE graphion_ingest GTest::gtest GTest::gte
 target_compile_definitions(data_tests PRIVATE ${GRAPHION_TEST_DEFS})
 gtest_discover_tests(data_tests PROPERTIES LABELS data SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]"
                      DISCOVERY_TIMEOUT 60)
+
+# Load-generator validation against a stub server. Timing-sensitive: run alone (RUN_SERIAL) so other
+# tests do not steal CPU while it measures.
 
 # ---- benchmarks ----
 add_executable(bench_pools bench/bench_pools.cpp)
