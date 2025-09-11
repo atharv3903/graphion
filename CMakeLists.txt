@@ -99,10 +99,12 @@ add_library(graphion_loadgen STATIC
   src/loadgen/histogram.cpp
   src/loadgen/http.cpp
   src/loadgen/workload.cpp
+  src/loadgen/engine.cpp
 )
 target_include_directories(graphion_loadgen PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(graphion_loadgen PUBLIC Threads::Threads fmt::fmt)
-
+add_executable(loadgen tools/loadgen.cpp)
+target_link_libraries(loadgen PRIVATE graphion_loadgen CLI11::CLI11)
 # Offline replay of E1's request streams (distinct pairs per phase), to explain the server's counts.
 
 # Paths used by tests to find fixtures, the schema and the shared OSM extract.
@@ -153,6 +155,9 @@ gtest_discover_tests(data_tests PROPERTIES LABELS data SKIP_REGULAR_EXPRESSION "
 
 # Load-generator validation against a stub server. Timing-sensitive: run alone (RUN_SERIAL) so other
 # tests do not steal CPU while it measures.
+add_executable(loadgen_tests tests/loadgen/test_engine.cpp)
+target_link_libraries(loadgen_tests PRIVATE graphion_loadgen GTest::gtest GTest::gtest_main)
+gtest_discover_tests(loadgen_tests PROPERTIES LABELS loadgen RUN_SERIAL TRUE)
 
 # ---- benchmarks ----
 add_executable(bench_pools bench/bench_pools.cpp)
