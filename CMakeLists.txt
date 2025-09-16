@@ -106,6 +106,8 @@ target_link_libraries(graphion_loadgen PUBLIC Threads::Threads fmt::fmt)
 add_executable(loadgen tools/loadgen.cpp)
 target_link_libraries(loadgen PRIVATE graphion_loadgen CLI11::CLI11)
 # Offline replay of E1's request streams (distinct pairs per phase), to explain the server's counts.
+add_executable(e1_replay tools/e1_replay.cpp)
+target_link_libraries(e1_replay PRIVATE graphion_loadgen)
 
 # Paths used by tests to find fixtures, the schema and the shared OSM extract.
 set(GRAPHION_TEST_DEFS
