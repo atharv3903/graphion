@@ -34,6 +34,25 @@ AdjList load_adjacency(mysql::Connection& c, std::uint32_t node) {
   return out;
 }
 
+std::vector<BlockRow> load_block_rows(mysql::Connection& c, std::uint32_t first, std::uint32_t count) {
+  auto& st = c.prepared(
+      "SELECT src_node, dst_node, edge_id, length_m, cur_speed_kmph FROM edges "
+      "WHERE src_node >= ? AND src_node < ? AND closed = 0 ORDER BY src_node, edge_seq");
+  std::vector<mysql::Value> p{mysql::Value{std::uint64_t{first}}, mysql::Value{std::uint64_t{first} + count}};
+  st.execute(p);
+  std::vector<BlockRow> out;
+  out.reserve(std::size_t{count} * 3);
+  std::vector<mysql::Value> row;
+  while (st.fetch(row)) {
+    const auto length = static_cast<std::uint32_t>(u64(row[3]));
+    const auto speed = static_cast<std::uint32_t>(u64(row[4]));
+    out.push_back(BlockRow{static_cast<std::uint32_t>(u64(row[0])),
+                           AdjEdge{static_cast<std::uint32_t>(u64(row[1])), travel_time_ms(length, speed), length,
+                                   static_cast<std::uint32_t>(u64(row[2]))}});
+  }
+  return out;
+}
+
 EdgeUpdateResult update_edge(mysql::Connection& c, const EdgeUpdate& u) {
   if (u.speed_kmph && (*u.speed_kmph < 1 || *u.speed_kmph > 255))
     throw std::invalid_argument("speed_kmph must be in 1..255");

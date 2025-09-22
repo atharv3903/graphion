@@ -54,6 +54,7 @@ add_library(graphion_core STATIC
   src/graph/oracle.cpp
   src/obs/metrics.cpp
   src/store/graph_store.cpp
+  src/cache/block.cpp
   src/cache/adj_cache.cpp
   src/cache/route_cache.cpp
   src/search/adjacency.cpp
@@ -63,7 +64,7 @@ add_library(graphion_core STATIC
 target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(graphion_core PUBLIC PkgConfig::MYSQLCLIENT fmt::fmt CLI11::CLI11 Threads::Threads)
 set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  GRAPHION_STAGE=4
+  GRAPHION_STAGE=5
   GRAPHION_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
   GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
 
@@ -91,6 +92,7 @@ add_executable(load_graph tools/load_graph.cpp)
 target_link_libraries(load_graph PRIVATE graphion_ingest)
 add_executable(adjprobe tools/adjprobe.cpp)
 target_link_libraries(adjprobe PRIVATE graphion_core)
+
 add_executable(route_bench tools/route_bench.cpp)
 target_link_libraries(route_bench PRIVATE graphion_core)
 
