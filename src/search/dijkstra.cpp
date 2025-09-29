@@ -69,8 +69,8 @@ RouteResult dijkstra(std::uint32_t n, std::uint32_t src, std::uint32_t dst, Adja
       reached = true;
       break;  // early termination: dst's distance is final once it is popped
     }
-    const auto list = adj.neighbors(u);  // shared_ptr keeps the list alive while we iterate
-    for (const AdjEdge& e : *list) {
+    const Neighbors nb = adj.neighbors(u);  // nb.owner keeps the edges (list or block) alive while we iterate
+    for (const AdjEdge& e : nb.edges) {
       ++st.relaxations;
       const std::uint64_t nd64 = std::uint64_t{du} + e.cost_ms;
       if (nd64 >= kInf) continue;

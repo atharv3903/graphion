@@ -24,7 +24,11 @@ struct ServerConfig {
   std::string log_level = "warn";
   mysql::ConnParams db;
   // stage 3: routing
-  std::size_t adj_entries = 2048;      // tier-2 adjacency cache capacity (entries = nodes)
+  std::size_t adj_entries = 2048;      // tier-2 adjacency cache capacity (entries: nodes or blocks)
+  // stage 5: tier-2 granularity. "block" (default): an entry holds 2^block_shift consecutive nodes;
+  // "node": one node per entry (the Go v1 design, kept for comparison).
+  std::string adj_granularity = "block";
+  unsigned block_shift = 7;            // 128 nodes per block
   std::size_t route_entries = 65536;   // tier-1 route cache capacity
   bool route_cache = true;             // --no-route-cache disables tier 1 (experiments)
   bool epoch_checked_fills = true;     // --no-fill-check reproduces v1's stale-fill race (experiments only)

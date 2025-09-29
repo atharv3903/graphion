@@ -63,13 +63,27 @@ CsrGraph modified(const CsrGraph& g, std::uint32_t e, std::optional<std::uint32_
 
 }  // namespace
 
-TEST(RouteService, AllPairsMatchOracleAndCachesWork) {
-  REQUIRE_DB();
+namespace {
+
+RouteServiceConfig node_cfg() {
+  RouteServiceConfig c;
+  c.granularity = AdjGranularity::Node;
+  return c;
+}
+RouteServiceConfig block_cfg(std::uint32_t shift) {
+  RouteServiceConfig c;
+  c.granularity = AdjGranularity::Block;
+  c.block_shift = shift;
+  return c;
+}
+
+// All pairs vs the oracle; second pass entirely from tier 1; each cache unit read from MySQL once.
+void all_pairs(const RouteServiceConfig& cfg, std::uint32_t expected_units) {
   auto f = load_fixture();
   const auto& g = f.res.graph;
   DbPool db(f.params, 2);
   obs::Registry m;
-  RouteService svc(db, {}, m);
+  RouteService svc(db, cfg, m);
   svc.init();
   ASSERT_EQ(svc.node_count(), g.n);
 
@@ -79,24 +93,37 @@ TEST(RouteService, AllPairsMatchOracleAndCachesWork) {
       ASSERT_TRUE(o.route->found);
       EXPECT_EQ(o.route->cost_ms, oracle::shortest_cost(g, s, t)) << s << "->" << t;
       EXPECT_FALSE(o.route_cache_hit);
+      EXPECT_LE(o.adj_misses, o.units_touched);  // never more loads than units: capacity holds the graph
     }
-  // Second pass: every route comes from tier 1, no DB reads at all.
-  const auto before = svc.adj_cache().stats().misses;
+  const auto before = svc.adj_stats().misses;
   for (std::uint32_t s = 0; s < g.n; ++s)
     for (std::uint32_t t = 0; t < g.n; ++t) EXPECT_TRUE(svc.route(s, t).route_cache_hit);
-  EXPECT_EQ(svc.adj_cache().stats().misses, before);
-  // With only 6 nodes, every adjacency list was read from MySQL exactly once.
-  EXPECT_EQ(svc.adj_cache().stats().inserts, g.n);
-  EXPECT_NE(m.render().find("graphion_db_adj_queries_total 6"), std::string::npos);
+  EXPECT_EQ(svc.adj_stats().misses, before);
+  EXPECT_EQ(svc.adj_stats().inserts, expected_units);
+  EXPECT_NE(m.render().find("graphion_db_adj_queries_total " + std::to_string(expected_units) + "\n"), std::string::npos);
 }
 
-TEST(RouteService, UpdatesChangeRoutesAndInvalidateCaches) {
+}  // namespace
+
+TEST(RouteService, AllPairsMatchOracleAndCachesWork) {
   REQUIRE_DB();
+  all_pairs(node_cfg(), 6);  // per-node: 6 nodes -> 6 DB queries
+}
+
+TEST(RouteService, BlockGranularityAllPairsMatchOracleWithOneQueryPerBlock) {
+  REQUIRE_DB();
+  all_pairs(block_cfg(1), 3);  // 2 nodes per block: 6 nodes -> 3 blocks -> 3 DB queries
+  all_pairs(block_cfg(7), 1);  // default 128 nodes per block: the whole fixture is one block
+}
+
+namespace {
+
+void updates_change_routes(const RouteServiceConfig& cfg) {
   auto f = load_fixture();
   const auto& g = f.res.graph;
   DbPool db(f.params, 2);
   obs::Registry m;
-  RouteService svc(db, {}, m);
+  RouteService svc(db, cfg, m);
   svc.init();
 
   // Road 4 -> 10 has a detour if closed: 4 -> 11 -> (12) -> 10 around the roundabout.
@@ -129,4 +156,18 @@ TEST(RouteService, UpdatesChangeRoutesAndInvalidateCaches) {
 
   EXPECT_FALSE(svc.update_edge(EdgeUpdate{999999, 10u, std::nullopt}).found);
   EXPECT_THROW(svc.update_edge(EdgeUpdate{e13, 0u, std::nullopt}), std::invalid_argument);
+  EXPECT_GE(svc.adj_stats().invalidations, 2u);
+}
+
+}  // namespace
+
+TEST(RouteService, UpdatesChangeRoutesAndInvalidateCaches) {
+  REQUIRE_DB();
+  updates_change_routes(node_cfg());
+}
+
+TEST(RouteService, BlockGranularityUpdatesInvalidateTheBlock) {
+  REQUIRE_DB();
+  updates_change_routes(block_cfg(1));
+  updates_change_routes(block_cfg(7));
 }

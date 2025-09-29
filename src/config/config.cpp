@@ -29,9 +29,13 @@ std::variant<ServerConfig, ParseExit> parse_config(const std::vector<std::string
   cfg.db.port = 3307;
   apply_env(cfg);  // env provides defaults; flags override
 
-  CLI::App app{"graphion-server: multi-tier routing engine (stage 3)"};
+  CLI::App app{"graphion-server: multi-tier routing engine (stage 5)"};
   bool no_route_cache = false, no_fill_check = false;
-  app.add_option("--adj-entries", cfg.adj_entries, "Adjacency cache capacity (nodes)")->check(CLI::Range(1, 1 << 26));
+  app.add_option("--adj-entries", cfg.adj_entries, "Adjacency cache capacity (entries: nodes or blocks)")
+      ->check(CLI::Range(1, 1 << 26));
+  app.add_option("--adj-granularity", cfg.adj_granularity, "Adjacency cache unit: block (default) or node (v1)")
+      ->check(CLI::IsMember({"block", "node"}));
+  app.add_option("--block-shift", cfg.block_shift, "Nodes per block = 2^shift (default 7 = 128)")->check(CLI::Range(0, 16));
   app.add_option("--route-entries", cfg.route_entries, "Route cache capacity")->check(CLI::Range(1, 1 << 26));
   app.add_flag("--no-route-cache", no_route_cache, "Disable the route cache (tier 1)");
   app.add_flag("--no-fill-check", no_fill_check, "Disable epoch-checked cache fills (reproduces v1's race)");
@@ -66,10 +70,12 @@ std::variant<ServerConfig, ParseExit> parse_config(const std::vector<std::string
 std::string describe(const ServerConfig& c) {
   return fmt::format(
       "listen={}:{} io_threads={} workers={} queue_capacity={} db={}@{}:{}/{} pool={} prewarm={} "
-      "acquire_timeout_ms={} password={} adj_entries={} route_entries={} route_cache={} fill_check={} debug={}",
+      "acquire_timeout_ms={} password={} adj_granularity={} block_shift={} adj_entries={} route_entries={} "
+      "route_cache={} fill_check={} debug={}",
       c.listen_host, c.port, c.io_threads, c.workers, c.queue_capacity, c.db.user, c.db.host, c.db.port,
       c.db.database, c.db_pool_size, c.db_prewarm, c.db_acquire_timeout_ms,
-      c.db.password.empty() ? "(empty)" : "(set)", c.adj_entries, c.route_entries, c.route_cache,
+      c.db.password.empty() ? "(empty)" : "(set)", c.adj_granularity, c.block_shift, c.adj_entries, c.route_entries,
+      c.route_cache,
       c.epoch_checked_fills, c.enable_debug);
 }
 

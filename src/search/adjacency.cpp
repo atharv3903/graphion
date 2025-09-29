@@ -2,19 +2,46 @@
 
 namespace graphion {
 
-AdjCache::Value CachingAdjacency::neighbors(std::uint32_t node) {
+namespace {
+using Clock = std::chrono::steady_clock;
+double us_since(Clock::time_point t) { return std::chrono::duration<double, std::micro>(Clock::now() - t).count(); }
+}  // namespace
+
+Neighbors CachingAdjacency::neighbors(std::uint32_t node) {
+  ++counters.lookups;
+  if (touched_.touch(node)) ++counters.units_touched;
   if (auto v = cache_.get(node)) {
-    ++hits;
-    return v;
+    ++counters.hits;
+    return {*v, std::move(v)};
   }
-  ++misses;
-  const std::uint64_t ticket = cache_.fill_ticket();  // BEFORE the read (see adj_cache.h)
-  const auto t0 = std::chrono::steady_clock::now();
+  ++counters.misses;
+  const std::uint64_t ticket = cache_.fill_ticket();  // BEFORE the read (see checked_lru.h)
+  const auto t0 = Clock::now();
   auto list = std::make_shared<const AdjList>(load_(node));
-  load_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+  counters.load_us += us_since(t0);
   if (after_load_hook) after_load_hook(node);
-  if (!cache_.insert(node, list, ticket)) ++rejected_fills;
-  return list;  // the caller uses what it read either way; only caching it could be wrong
+  if (!cache_.insert(node, list, ticket)) ++counters.rejected_fills;
+  return {*list, std::move(list)};  // the caller uses what it read either way; only caching it could be wrong
+}
+
+Neighbors BlockAdjacency::neighbors(std::uint32_t node) {
+  ++counters.lookups;
+  const std::uint32_t b = block_of(node, shift_);
+  if (touched_.touch(b)) ++counters.units_touched;
+  if (auto blk = cache_.get(b)) {
+    ++counters.hits;
+    const auto edges = blk->out(node);
+    return {edges, std::move(blk)};
+  }
+  ++counters.misses;
+  const std::uint64_t ticket = cache_.fill_ticket();  // BEFORE the read
+  const auto t0 = Clock::now();
+  auto blk = load_(b);
+  counters.load_us += us_since(t0);
+  if (after_load_hook) after_load_hook(b);
+  if (!cache_.insert(b, blk, ticket)) ++counters.rejected_fills;
+  const auto edges = blk->out(node);
+  return {edges, std::move(blk)};
 }
 
 CsrAdjacency::CsrAdjacency(const CsrGraph& g) : lists_(g.n) {

@@ -1,26 +1,39 @@
 #pragma once
 // RouteService: the routing engine without HTTP. Used by the server's handlers and, unchanged, by
-// the in-process benchmark (tools/route_bench), so measured behaviour is the server's behaviour.
+// the in-process tools (route_bench, cache_sweep), so measured behaviour is the server's behaviour.
 //
-//   route(src, dst):  T1 route cache -> (miss) Dijkstra over T2 adjacency cache -> (miss) MySQL
-//   update_edge(...): MySQL transaction, THEN invalidate the source node's adjacency and bump the
-//                     route-cache epoch (order matters, see adj_cache.h)
+//   route(src, dst):  T1 route cache -> (miss) Dijkstra over the T2 adjacency cache -> (miss) MySQL
+//   update_edge(...): MySQL transaction, THEN invalidate the source node's adjacency (its node entry
+//                     or its whole block) and bump the route-cache epoch (order matters, checked_lru.h)
+//
+// Tier 2 granularity (stage 5, scope item #3):
+//   block (default)  one entry = out-edges of 128 consecutive (Hilbert-ordered) nodes, loaded with
+//                    one range query; 2,048 entries hold 262,144 nodes
+//   node             one entry = one node (the Go v1 design); 2,048 entries hold 2,048 nodes
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 #include "cache/adj_cache.h"
+#include "cache/block.h"
 #include "cache/route_cache.h"
 #include "obs/metrics.h"
+#include "search/adjacency.h"
 #include "search/dijkstra.h"
 #include "store/db_pool.h"
 #include "store/graph_store.h"
 
 namespace graphion {
 
+enum class AdjGranularity { Node, Block };
+const char* to_string(AdjGranularity g) noexcept;
+
 struct RouteServiceConfig {
-  std::size_t adj_entries = 2048;
+  AdjGranularity granularity = AdjGranularity::Block;
+  std::size_t adj_entries = 2048;  // entries: nodes (node granularity) or blocks (block granularity)
+  std::uint32_t block_shift = kDefaultBlockShift;
   std::size_t route_entries = 65536;
   bool route_cache = true;
   bool epoch_checked_fills = true;
@@ -30,7 +43,9 @@ struct RouteServiceConfig {
 struct RouteOutcome {
   RouteCache::Value route;  // never null when ok
   bool route_cache_hit = false;
-  std::uint32_t adj_hits = 0, adj_misses = 0;  // DB adjacency queries = adj_misses
+  std::uint32_t adj_lookups = 0, adj_hits = 0, adj_misses = 0;  // DB adjacency queries = adj_misses
+  std::uint32_t units_touched = 0;  // distinct cache units (nodes or blocks) the search needed
+  std::uint32_t rejected_fills = 0;
   double db_us = 0, search_us = 0, total_us = 0;
   std::uint64_t epoch = 0;
 };
@@ -54,19 +69,27 @@ class RouteService {
   EdgeUpdateResult update_edge(const EdgeUpdate& u);
   std::optional<std::uint32_t> node_by_osm(std::int64_t osm_id);
   void clear_caches();
+  void clear_adj_cache();
 
-  AdjCache& adj_cache() noexcept { return adj_; }
+  // Tier-2 statistics of whichever granularity is active.
+  CacheStats adj_stats() const;
+  std::uint32_t adj_unit_nodes() const noexcept {  // nodes per cache entry: 1 or 2^block_shift
+    return cfg_.granularity == AdjGranularity::Node ? 1u : (1u << cfg_.block_shift);
+  }
+  AdjCache& adj_cache();      // node granularity only (throws std::logic_error otherwise)
+  BlockCache& block_cache();  // block granularity only
   RouteCache& route_cache() noexcept { return routes_; }
   const RouteServiceConfig& config() const noexcept { return cfg_; }
 
-  // Test hook forwarded to every request's CachingAdjacency.
+  // Test hook forwarded to every request's adjacency source; argument = node id or block id.
   std::function<void(std::uint32_t)> after_load_hook;
 
  private:
   DbPool& db_;
   RouteServiceConfig cfg_;
   GraphMeta meta_;
-  AdjCache adj_;
+  std::unique_ptr<AdjCache> node_cache_;     // exactly one of these two exists
+  std::unique_ptr<BlockCache> block_cache_;
   RouteCache routes_;
 
   // Metrics recorded on the request path.
@@ -79,6 +102,8 @@ class RouteService {
   obs::Histogram& search_seconds_;
   obs::Histogram& db_adj_seconds_;
   obs::Histogram& settled_nodes_;
+  obs::Histogram& units_touched_;
+  obs::Histogram& db_queries_per_route_;
 };
 
 }  // namespace graphion

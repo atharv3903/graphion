@@ -119,7 +119,9 @@ int main(int argc, char** argv) {
   int threads = 8, verify = 50;
   std::uint64_t seed = 42;
   bool no_route_cache = false;
+  std::string granularity = "block";
   CLI::App app{"route_bench: in-process routing benchmark (cold vs warm caches)"};
+  app.add_option("--adj-granularity", granularity, "block (default) or node (v1)")->check(CLI::IsMember({"block", "node"}));
   app.add_option("--dir", dir, "Directory with graph.bin (oracle and node count check)");
   app.add_option("--pairs", pairs_n, "Routes per phase");
   app.add_option("--threads", threads, "Concurrent routing threads");
@@ -142,6 +144,7 @@ int main(int argc, char** argv) {
     DbPool db(cfg.db, static_cast<std::size_t>(threads) + 2);
     obs::Registry metrics;
     RouteServiceConfig scfg;
+    scfg.granularity = granularity == "node" ? AdjGranularity::Node : AdjGranularity::Block;
     scfg.adj_entries = adj_entries;
     scfg.route_entries = route_entries;
     scfg.route_cache = !no_route_cache;
@@ -176,7 +179,7 @@ int main(int argc, char** argv) {
     svc.route_cache().clear();
     res.push_back(run_phase("warm_new", svc, B, threads));
 
-    const auto st = svc.adj_cache().stats();
+    const auto st = svc.adj_stats();
     std::printf("{\"config\":{\"pairs\":%zu,\"threads\":%d,\"adj_entries\":%zu,\"route_cache\":%s,\"graph_nodes\":%u},\n",
                 pairs_n, threads, adj_entries, no_route_cache ? "false" : "true", g.n);
     std::printf(" \"verified_routes\":%d,\n \"phases\":[\n", verify);

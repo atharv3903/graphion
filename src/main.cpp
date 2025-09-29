@@ -67,6 +67,8 @@ int main(int argc, char** argv) {
 
     obs::Registry metrics;
     RouteServiceConfig scfg;
+    scfg.granularity = cfg.adj_granularity == "node" ? AdjGranularity::Node : AdjGranularity::Block;
+    scfg.block_shift = cfg.block_shift;
     scfg.adj_entries = cfg.adj_entries;
     scfg.route_entries = cfg.route_entries;
     scfg.route_cache = cfg.route_cache;

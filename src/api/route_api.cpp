@@ -177,6 +177,8 @@ void register_route_routes(RouteApiContext& ctx) {
         b["checksum"] = Json::UInt64(m.checksum);
         b["epoch"] = Json::UInt64(ctx.service.route_cache().epoch());
         b["adj_cache_entries"] = Json::UInt64(c.adj_entries);
+        b["adj_granularity"] = to_string(c.granularity);
+        b["adj_unit_nodes"] = ctx.service.adj_unit_nodes();
         b["route_cache_entries"] = Json::UInt64(c.route_entries);
         b["route_cache_enabled"] = c.route_cache;
         b["epoch_checked_fills"] = c.epoch_checked_fills;

@@ -12,7 +12,10 @@
 
 using namespace graphion;
 
-TEST(RealRoutes, RandomPairsMatchOracle) {
+namespace {
+
+// 150 random routes must equal the oracle exactly. Returns false if skipped.
+void check_routes(RouteServiceConfig scfg, int count) {
   const std::string bin = std::string(GRAPHION_SOURCE_DIR) + "/graph_out/graph.bin";
   const char* pw = std::getenv("GRAPHION_DB_PASSWORD");
   if (!pw || !*pw || !std::filesystem::exists(bin)) GTEST_SKIP() << "needs MySQL env and graph_out/graph.bin";
@@ -24,20 +27,41 @@ TEST(RealRoutes, RandomPairsMatchOracle) {
   const auto g = load_graph(bin);
   DbPool db(cfg.db, 2);
   obs::Registry m;
-  // This test checks correctness, not cache behaviour: a cache that holds the whole graph keeps it
-  // fast (with the default 2,048 entries, cold routes on this graph cost ~1 s each in a debug build).
-  RouteServiceConfig scfg;
-  scfg.adj_entries = 1u << 15;
   RouteService svc(db, scfg, m);
   svc.init();
   if (svc.meta().checksum != g.checksum()) GTEST_SKIP() << "database holds a different graph (run scripts/build_graph.sh)";
 
   std::mt19937_64 rng(77);
   std::uniform_int_distribution<std::uint32_t> pick(0, g.n - 1);
-  for (int i = 0; i < 150; ++i) {
+  for (int i = 0; i < count; ++i) {
     const auto s = pick(rng), t = pick(rng);
     const auto o = svc.route(s, t);
     ASSERT_TRUE(o.route->found);
     ASSERT_EQ(o.route->cost_ms, oracle::shortest_cost(g, s, t)) << s << "->" << t;
   }
+}
+
+}  // namespace
+
+TEST(RealRoutes, RandomPairsMatchOracle) {
+  // Per-node granularity with a cache that holds the whole graph: correctness, not cache behaviour
+  // (with 2,048 per-node entries cold routes cost ~1 s each in a debug build).
+  RouteServiceConfig scfg;
+  scfg.granularity = AdjGranularity::Node;
+  scfg.adj_entries = 1u << 15;
+  check_routes(scfg, 150);
+}
+
+TEST(RealRoutes, BlockGranularityMatchesOracle) {
+  RouteServiceConfig scfg;  // defaults: block granularity, 2,048 entries x 128 nodes
+  check_routes(scfg, 150);
+}
+
+TEST(RealRoutes, TinyBlockCacheEvictsMidSearchAndStaysCorrect) {
+  // 4 blocks = 512 nodes, far below one search's working set: blocks are evicted while the search
+  // still needs them and reloaded. Results must not change.
+  RouteServiceConfig scfg;
+  scfg.adj_entries = 4;
+  scfg.route_cache = false;
+  check_routes(scfg, 60);
 }
