@@ -91,7 +91,8 @@ add_executable(load_graph tools/load_graph.cpp)
 target_link_libraries(load_graph PRIVATE graphion_ingest)
 add_executable(adjprobe tools/adjprobe.cpp)
 target_link_libraries(adjprobe PRIVATE graphion_core)
-
+add_executable(cache_sweep tools/cache_sweep.cpp)
+target_link_libraries(cache_sweep PRIVATE graphion_core)
 add_executable(route_bench tools/route_bench.cpp)
 target_link_libraries(route_bench PRIVATE graphion_core)
 
