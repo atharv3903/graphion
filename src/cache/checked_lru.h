@@ -27,6 +27,7 @@
 // rejection, never a stale accept.
 
 #include <array>
+#include <functional>
 #include <atomic>
 #include <cstdint>
 #include <list>
@@ -35,26 +36,40 @@
 #include <unordered_map>
 #include <utility>
 
+#include "cache/unit_cache.h"
+
 namespace graphion {
 
-struct CacheStats {
-  std::uint64_t hits = 0, misses = 0, inserts = 0, evictions = 0, invalidations = 0, stale_rejects = 0;
-  std::size_t size = 0, capacity = 0;
-};
-
 template <class V>
-class CheckedLru {
+class CheckedLru final : public UnitCache<V> {
  public:
   using Stats = CacheStats;
   using Value = std::shared_ptr<const V>;
+  using Fill = typename UnitCache<V>::Fill;
 
   explicit CheckedLru(std::size_t capacity = 2048, bool epoch_checked_fills = true)
       : capacity_(capacity == 0 ? 1 : capacity), checked_(epoch_checked_fills) {
     index_.reserve(capacity_ * 2);
   }
 
+  // Miss path of stages 3-5: ticket BEFORE the load, then an epoch-checked insert. No coalescing:
+  // concurrent misses on one key each run the loader.
+  Fill fill(std::uint32_t key, const std::function<Value()>& load, const std::function<void()>& after_load) override {
+    const std::uint64_t ticket = fill_ticket();
+    Fill f;
+    f.value = load();
+    f.loaded = true;
+    {
+      std::lock_guard lk(mu_);
+      ++stats_.loads;
+    }
+    if (after_load) after_load();
+    f.rejected = !insert(key, f.value, ticket);
+    return f;
+  }
+
   // nullptr on miss; counts hit/miss; refreshes the LRU position on a hit.
-  Value get(std::uint32_t key) {
+  Value get(std::uint32_t key) override {
     std::lock_guard lk(mu_);
     auto it = index_.find(key);
     if (it == index_.end()) {
@@ -96,7 +111,7 @@ class CheckedLru {
   }
 
   // Call AFTER the DB change committed.
-  void invalidate(std::uint32_t key) {
+  void invalidate(std::uint32_t key) override {
     Value dropped;
     std::lock_guard lk(mu_);
     const std::uint64_t seq = inval_seq_.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -110,14 +125,14 @@ class CheckedLru {
     }
   }
 
-  void clear() {
+  void clear() override {
     std::list<Entry> old;
     std::lock_guard lk(mu_);
     old.swap(lru_);  // values freed after unlock
     index_.clear();
   }
 
-  Stats stats() const {
+  Stats stats() const override {
     std::lock_guard lk(mu_);
     Stats s = stats_;
     s.size = lru_.size();
@@ -125,7 +140,7 @@ class CheckedLru {
     return s;
   }
 
-  std::size_t capacity() const noexcept { return capacity_; }
+  std::size_t capacity() const noexcept override { return capacity_; }
 
  private:
   static constexpr std::size_t kSlots = 1024;
