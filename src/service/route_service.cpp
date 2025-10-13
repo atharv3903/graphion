@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "cache/sharded_lru.h"
+
 namespace graphion {
 
 namespace {
@@ -12,6 +14,22 @@ const std::string kResult = "result";
 }  // namespace
 
 const char* to_string(AdjGranularity g) noexcept { return g == AdjGranularity::Node ? "node" : "block"; }
+const char* to_string(AdjCacheImpl i) noexcept { return i == AdjCacheImpl::Global ? "global" : "sharded"; }
+
+namespace {
+template <class V>
+std::unique_ptr<UnitCache<V>> make_cache(const RouteServiceConfig& c) {
+  if (c.impl == AdjCacheImpl::Global) return std::make_unique<CheckedLru<V>>(c.adj_entries, c.epoch_checked_fills);
+  ShardedCacheOptions o;
+  o.capacity = c.adj_entries;
+  o.shards = c.shards;
+  o.sampled_promotion = c.sampled_promotion;
+  o.promote_gap_ticks = c.promote_gap_ticks;
+  o.coalesce_misses = c.coalesce_misses;
+  o.epoch_checked_fills = c.epoch_checked_fills;
+  return std::make_unique<ShardedLru<V>>(o);
+}
+}  // namespace
 
 RouteService::RouteService(DbPool& db, RouteServiceConfig cfg, obs::Registry& m)
     : db_(db),
@@ -36,15 +54,22 @@ RouteService::RouteService(DbPool& db, RouteServiceConfig cfg, obs::Registry& m)
       db_queries_per_route_(m.histogram("graphion_db_adj_queries_per_route", "DB adjacency queries of one computed route",
                                         obs::exponential_buckets(1, 2, 16))) {
   if (cfg_.block_shift > 16) throw std::invalid_argument("block_shift must be <= 16");
+  if (cfg_.shards == 0) throw std::invalid_argument("shards must be >= 1");
   if (cfg_.granularity == AdjGranularity::Node)
-    node_cache_ = std::make_unique<AdjCache>(cfg_.adj_entries, cfg_.epoch_checked_fills);
+    node_cache_ = make_cache<AdjList>(cfg_);
   else
-    block_cache_ = std::make_unique<BlockCache>(cfg_.adj_entries, cfg_.epoch_checked_fills);
+    block_cache_ = make_cache<Block>(cfg_);
 
-  // Cache counters live inside the caches (under their locks); exported at scrape time.
+  // Cache counters live inside the caches (under their locks); exported at scrape time. Hits and
+  // coalesced waits are summed per request instead (see the header).
   auto adj = [this](auto field) { return [this, field] { return static_cast<double>(adj_stats().*field); }; };
-  m.counter_fn("graphion_adj_cache_total", "Adjacency cache lookups", adj(&CacheStats::hits), obs::Registry::label(kResult, "hit"));
+  m.counter_fn("graphion_adj_cache_total", "Adjacency cache lookups", [this] { return static_cast<double>(adj_hits_.value()); },
+               obs::Registry::label(kResult, "hit"));
   m.counter_fn("graphion_adj_cache_total", "Adjacency cache lookups", adj(&CacheStats::misses), obs::Registry::label(kResult, "miss"));
+  m.counter_fn("graphion_adj_cache_loads_total", "Misses that ran a DB load", adj(&CacheStats::loads));
+  m.counter_fn("graphion_adj_cache_coalesced_total", "Misses served by another request's in-flight load",
+               [this] { return static_cast<double>(adj_coalesced_.value()); });
+  m.counter_fn("graphion_adj_cache_promotions_total", "LRU moves to the head", adj(&CacheStats::promotions));
   m.counter_fn("graphion_adj_cache_evictions_total", "LRU evictions", adj(&CacheStats::evictions));
   m.counter_fn("graphion_adj_cache_invalidations_total", "Entries invalidated by updates", adj(&CacheStats::invalidations));
   m.counter_fn("graphion_adj_cache_stale_rejects_total", "Fills rejected by the epoch check", adj(&CacheStats::stale_rejects));
@@ -69,12 +94,12 @@ void RouteService::init() {
 
 CacheStats RouteService::adj_stats() const { return node_cache_ ? node_cache_->stats() : block_cache_->stats(); }
 
-AdjCache& RouteService::adj_cache() {
-  if (!node_cache_) throw std::logic_error("adj_cache(): the service runs with block granularity");
+UnitCache<AdjList>& RouteService::node_cache() {
+  if (!node_cache_) throw std::logic_error("node_cache(): the service runs with block granularity");
   return *node_cache_;
 }
 
-BlockCache& RouteService::block_cache() {
+UnitCache<Block>& RouteService::block_cache() {
   if (!block_cache_) throw std::logic_error("block_cache(): the service runs with node granularity");
   return *block_cache_;
 }
@@ -153,10 +178,13 @@ RouteOutcome RouteService::route(std::uint32_t src, std::uint32_t dst) {
   out.adj_misses = ac.misses;
   out.units_touched = ac.units_touched;
   out.rejected_fills = ac.rejected_fills;
+  out.coalesced = ac.coalesced;
 
   req_miss_.inc();
   if (!result->found) req_notfound_.inc();
   db_adj_queries_.inc(ac.misses);
+  adj_hits_.inc(ac.hits);
+  adj_coalesced_.inc(ac.coalesced);
   route_seconds_.observe(out.total_us / 1e6);
   search_seconds_.observe(out.search_us / 1e6);
   db_adj_seconds_.observe(out.db_us / 1e6);

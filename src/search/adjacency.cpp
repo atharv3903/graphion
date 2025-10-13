@@ -5,6 +5,14 @@ namespace graphion {
 namespace {
 using Clock = std::chrono::steady_clock;
 double us_since(Clock::time_point t) { return std::chrono::duration<double, std::micro>(Clock::now() - t).count(); }
+
+template <class Fill>
+void count_fill(AdjacencyCounters& c, const Fill& f) {
+  if (f.loaded) ++c.misses;  // a DB query happened in this request
+  if (f.waited) ++c.coalesced;
+  if (!f.loaded && !f.waited) ++c.hits;  // another thread filled it between our get() and fill()
+  if (f.rejected) ++c.rejected_fills;
+}
 }  // namespace
 
 Neighbors CachingAdjacency::neighbors(std::uint32_t node) {
@@ -14,14 +22,14 @@ Neighbors CachingAdjacency::neighbors(std::uint32_t node) {
     ++counters.hits;
     return {*v, std::move(v)};
   }
-  ++counters.misses;
-  const std::uint64_t ticket = cache_.fill_ticket();  // BEFORE the read (see checked_lru.h)
   const auto t0 = Clock::now();
-  auto list = std::make_shared<const AdjList>(load_(node));
+  auto f = cache_.fill(
+      node, [&] { return std::make_shared<const AdjList>(load_(node)); },
+      after_load_hook ? std::function<void()>([&] { after_load_hook(node); }) : std::function<void()>());
   counters.load_us += us_since(t0);
-  if (after_load_hook) after_load_hook(node);
-  if (!cache_.insert(node, list, ticket)) ++counters.rejected_fills;
-  return {*list, std::move(list)};  // the caller uses what it read either way; only caching it could be wrong
+  count_fill(counters, f);
+  // The caller uses what was read either way; only caching it could be wrong (checked by fill).
+  return {*f.value, std::move(f.value)};
 }
 
 Neighbors BlockAdjacency::neighbors(std::uint32_t node) {
@@ -33,15 +41,14 @@ Neighbors BlockAdjacency::neighbors(std::uint32_t node) {
     const auto edges = blk->out(node);
     return {edges, std::move(blk)};
   }
-  ++counters.misses;
-  const std::uint64_t ticket = cache_.fill_ticket();  // BEFORE the read
   const auto t0 = Clock::now();
-  auto blk = load_(b);
+  auto f = cache_.fill(
+      b, [&] { return load_(b); },
+      after_load_hook ? std::function<void()>([&] { after_load_hook(b); }) : std::function<void()>());
   counters.load_us += us_since(t0);
-  if (after_load_hook) after_load_hook(b);
-  if (!cache_.insert(b, blk, ticket)) ++counters.rejected_fills;
-  const auto edges = blk->out(node);
-  return {edges, std::move(blk)};
+  count_fill(counters, f);
+  const auto edges = f.value->out(node);
+  return {edges, std::move(f.value)};
 }
 
 CsrAdjacency::CsrAdjacency(const CsrGraph& g) : lists_(g.n) {

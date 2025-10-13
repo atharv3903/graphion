@@ -30,10 +30,19 @@ namespace graphion {
 enum class AdjGranularity { Node, Block };
 const char* to_string(AdjGranularity g) noexcept;
 
+// Tier-2 implementation (stage 6): one global mutex (stages 3-5) or the sharded cache (#4).
+enum class AdjCacheImpl { Global, Sharded };
+const char* to_string(AdjCacheImpl i) noexcept;
+
 struct RouteServiceConfig {
   AdjGranularity granularity = AdjGranularity::Block;
   std::size_t adj_entries = 2048;  // entries: nodes (node granularity) or blocks (block granularity)
   std::uint32_t block_shift = kDefaultBlockShift;
+  AdjCacheImpl impl = AdjCacheImpl::Sharded;
+  std::size_t shards = 16;           // sharded only
+  bool sampled_promotion = true;     // sharded only
+  std::uint32_t promote_gap_ticks = 1;
+  bool coalesce_misses = true;       // sharded only
   std::size_t route_entries = 65536;
   bool route_cache = true;
   bool epoch_checked_fills = true;
@@ -46,6 +55,7 @@ struct RouteOutcome {
   std::uint32_t adj_lookups = 0, adj_hits = 0, adj_misses = 0;  // DB adjacency queries = adj_misses
   std::uint32_t units_touched = 0;  // distinct cache units (nodes or blocks) the search needed
   std::uint32_t rejected_fills = 0;
+  std::uint32_t coalesced = 0;  // misses served by another request's in-flight load
   double db_us = 0, search_us = 0, total_us = 0;
   std::uint64_t epoch = 0;
 };
@@ -76,8 +86,9 @@ class RouteService {
   std::uint32_t adj_unit_nodes() const noexcept {  // nodes per cache entry: 1 or 2^block_shift
     return cfg_.granularity == AdjGranularity::Node ? 1u : (1u << cfg_.block_shift);
   }
-  AdjCache& adj_cache();      // node granularity only (throws std::logic_error otherwise)
-  BlockCache& block_cache();  // block granularity only
+  UnitCache<AdjList>& node_cache();  // node granularity only (throws std::logic_error otherwise)
+  UnitCache<Block>& block_cache();   // block granularity only
+  std::uint64_t adj_hits_total() const noexcept { return adj_hits_.value(); }
   RouteCache& route_cache() noexcept { return routes_; }
   const RouteServiceConfig& config() const noexcept { return cfg_; }
 
@@ -88,8 +99,8 @@ class RouteService {
   DbPool& db_;
   RouteServiceConfig cfg_;
   GraphMeta meta_;
-  std::unique_ptr<AdjCache> node_cache_;     // exactly one of these two exists
-  std::unique_ptr<BlockCache> block_cache_;
+  std::unique_ptr<UnitCache<AdjList>> node_cache_;  // exactly one of these two exists
+  std::unique_ptr<UnitCache<Block>> block_cache_;
   RouteCache routes_;
 
   // Metrics recorded on the request path.
@@ -98,6 +109,10 @@ class RouteService {
   obs::Counter& req_notfound_;
   obs::Counter& db_adj_queries_;
   obs::Counter& updates_;
+  // Counted per request (summed once per route), not inside the cache: keeps hit counting off the
+  // shared cache lines of the read path. Exported through counter_fn.
+  obs::Counter adj_hits_;
+  obs::Counter adj_coalesced_;
   obs::Histogram& route_seconds_;
   obs::Histogram& search_seconds_;
   obs::Histogram& db_adj_seconds_;

@@ -29,8 +29,14 @@ std::variant<ServerConfig, ParseExit> parse_config(const std::vector<std::string
   cfg.db.port = 3307;
   apply_env(cfg);  // env provides defaults; flags override
 
-  CLI::App app{"graphion-server: multi-tier routing engine (stage 5)"};
-  bool no_route_cache = false, no_fill_check = false;
+  CLI::App app{"graphion-server: multi-tier routing engine (stage 6)"};
+  bool no_route_cache = false, no_fill_check = false, no_sampled = false, no_coalesce = false;
+  app.add_option("--adj-cache", cfg.adj_cache, "Tier-2 implementation: sharded (default) or global (one mutex)")
+      ->check(CLI::IsMember({"sharded", "global"}));
+  app.add_option("--adj-shards", cfg.adj_shards, "Shards of the sharded cache")->check(CLI::Range(1, 1024));
+  app.add_flag("--no-sampled-promotion", no_sampled, "Sharded: promote on every hit (exact LRU per shard)");
+  app.add_option("--promote-gap-ticks", cfg.promote_gap_ticks, "Sharded: min ticks (~1 ms) between promotions of an entry");
+  app.add_flag("--no-coalesce", no_coalesce, "Sharded: do not coalesce concurrent misses");
   app.add_option("--adj-entries", cfg.adj_entries, "Adjacency cache capacity (entries: nodes or blocks)")
       ->check(CLI::Range(1, 1 << 26));
   app.add_option("--adj-granularity", cfg.adj_granularity, "Adjacency cache unit: block (default) or node (v1)")
@@ -64,19 +70,21 @@ std::variant<ServerConfig, ParseExit> parse_config(const std::vector<std::string
   if (cfg.db_prewarm > cfg.db_pool_size) cfg.db_prewarm = cfg.db_pool_size;
   cfg.route_cache = !no_route_cache;
   cfg.epoch_checked_fills = !no_fill_check;
+  cfg.sampled_promotion = !no_sampled;
+  cfg.coalesce_misses = !no_coalesce;
   return cfg;
 }
 
 std::string describe(const ServerConfig& c) {
   return fmt::format(
       "listen={}:{} io_threads={} workers={} queue_capacity={} db={}@{}:{}/{} pool={} prewarm={} "
-      "acquire_timeout_ms={} password={} adj_granularity={} block_shift={} adj_entries={} route_entries={} "
-      "route_cache={} fill_check={} debug={}",
+      "acquire_timeout_ms={} password={} adj_granularity={} block_shift={} adj_entries={} adj_cache={} shards={} "
+      "sampled_promotion={} coalesce={} route_entries={} route_cache={} fill_check={} debug={}",
       c.listen_host, c.port, c.io_threads, c.workers, c.queue_capacity, c.db.user, c.db.host, c.db.port,
       c.db.database, c.db_pool_size, c.db_prewarm, c.db_acquire_timeout_ms,
-      c.db.password.empty() ? "(empty)" : "(set)", c.adj_granularity, c.block_shift, c.adj_entries, c.route_entries,
-      c.route_cache,
-      c.epoch_checked_fills, c.enable_debug);
+      c.db.password.empty() ? "(empty)" : "(set)", c.adj_granularity, c.block_shift, c.adj_entries, c.adj_cache,
+      c.adj_shards, c.sampled_promotion, c.coalesce_misses, c.route_entries, c.route_cache, c.epoch_checked_fills,
+      c.enable_debug);
 }
 
 }  // namespace graphion

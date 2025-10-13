@@ -171,3 +171,21 @@ TEST(RouteService, BlockGranularityUpdatesInvalidateTheBlock) {
   updates_change_routes(block_cfg(1));
   updates_change_routes(block_cfg(7));
 }
+
+// Stage 6: the defaults above use the sharded cache; the global-mutex baseline must keep working,
+// and so must the sharded cache with each feature switched off.
+TEST(RouteService, GlobalAndShardedVariantsAllMatchTheOracle) {
+  REQUIRE_DB();
+  auto global = block_cfg(1);
+  global.impl = AdjCacheImpl::Global;
+  all_pairs(global, 3);
+  updates_change_routes(global);
+  auto node_global = node_cfg();
+  node_global.impl = AdjCacheImpl::Global;
+  all_pairs(node_global, 6);
+  auto plain = block_cfg(1);  // sharded, exact LRU, no coalescing
+  plain.sampled_promotion = false;
+  plain.coalesce_misses = false;
+  all_pairs(plain, 3);
+  updates_change_routes(plain);
+}

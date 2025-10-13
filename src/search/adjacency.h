@@ -4,9 +4,10 @@
 //   BlockAdjacency    block cache (BlockCache) in front of a block loader     --adj-granularity=block (stage 5)
 //   CsrAdjacency      the in-memory CsrGraph                                   tests, oracle comparisons
 //
-// Both caching sources do exactly one cache lookup per call (one per settled node), take the fill
-// ticket before the load and insert with the epoch check (#2). The only difference is the unit
-// cached, which is what stage 5's comparison (E2) needs.
+// Both caching sources do exactly one cache lookup per call (one per settled node). A miss goes
+// through UnitCache::fill: ticket before the load, epoch-checked insert (#2), and with ShardedLru
+// (stage 6) possibly a wait on another thread's in-flight load instead of a DB query. Both work
+// with either cache implementation (global CheckedLru, ShardedLru).
 
 #include <chrono>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include "cache/adj_cache.h"
 #include "cache/block.h"
 #include "cache/checked_lru.h"
+#include "cache/unit_cache.h"
 #include "graph/csr_graph.h"
 #include "store/graph_store.h"
 
@@ -43,6 +45,7 @@ struct AdjacencyCounters {
   std::uint32_t lookups = 0;         // neighbors() calls
   std::uint32_t hits = 0, misses = 0;  // misses = DB queries
   std::uint32_t rejected_fills = 0;  // fills refused by the epoch check
+  std::uint32_t coalesced = 0;       // misses served by another thread's in-flight load (no DB query)
   std::uint32_t units_touched = 0;   // distinct cache units (nodes or blocks) this request needed
   double load_us = 0;                // time spent in the loader (DB round trips)
 };
@@ -64,7 +67,7 @@ class TouchSet {
 class CachingAdjacency final : public AdjacencySource {
  public:
   using Loader = std::function<AdjList(std::uint32_t node)>;
-  CachingAdjacency(AdjCache& cache, Loader load) : cache_(cache), load_(std::move(load)) {}
+  CachingAdjacency(UnitCache<AdjList>& cache, Loader load) : cache_(cache), load_(std::move(load)) {}
 
   Neighbors neighbors(std::uint32_t node) override;
 
@@ -73,7 +76,7 @@ class CachingAdjacency final : public AdjacencySource {
   AdjacencyCounters counters;
 
  private:
-  AdjCache& cache_;
+  UnitCache<AdjList>& cache_;
   Loader load_;
   TouchSet touched_;
 };
@@ -81,7 +84,7 @@ class CachingAdjacency final : public AdjacencySource {
 class BlockAdjacency final : public AdjacencySource {
  public:
   using Loader = std::function<std::shared_ptr<const Block>(std::uint32_t block_id)>;
-  BlockAdjacency(BlockCache& cache, Loader load, std::uint32_t block_shift)
+  BlockAdjacency(UnitCache<Block>& cache, Loader load, std::uint32_t block_shift)
       : cache_(cache), load_(std::move(load)), shift_(block_shift) {}
 
   Neighbors neighbors(std::uint32_t node) override;
@@ -91,7 +94,7 @@ class BlockAdjacency final : public AdjacencySource {
   AdjacencyCounters counters;
 
  private:
-  BlockCache& cache_;
+  UnitCache<Block>& cache_;
   Loader load_;
   std::uint32_t shift_;
   TouchSet touched_;
