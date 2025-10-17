@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <mutex>
 #include <thread>
@@ -92,6 +93,13 @@ int main(int argc, char** argv) {
   app.add_option("--out", out, "Write JSON here instead of stdout");
   app.add_option("--threads", threads, "Shared mode: concurrent searches sharing the cache (default 1)")
       ->check(CLI::Range(1, 64));
+  std::string impl = "sharded";
+  std::size_t shards = 16;
+  bool no_sampled = false, no_coalesce = false;
+  app.add_option("--impl", impl, "Tier-2 implementation: sharded (default) or global")->check(CLI::IsMember({"sharded", "global"}));
+  app.add_option("--shards", shards, "Sharded: shard count")->check(CLI::Range(1, 1024));
+  app.add_flag("--no-sampled-promotion", no_sampled, "Sharded: promote on every hit");
+  app.add_flag("--no-coalesce", no_coalesce, "Sharded: no miss coalescing");
   CLI11_PARSE(app, argc, argv);
   if (threads > 1 && mode == "cold") {
     std::fprintf(stderr, "cache_sweep: --threads > 1 needs --mode shared (cold clears the cache per route)\n");
@@ -121,6 +129,10 @@ int main(int argc, char** argv) {
       const std::size_t unit = scfg.granularity == AdjGranularity::Node ? 1 : (std::size_t{1} << block_shift);
       scfg.adj_entries = (cap_nodes + unit - 1) / unit;
       scfg.route_cache = false;
+      scfg.impl = impl == "global" ? AdjCacheImpl::Global : AdjCacheImpl::Sharded;
+      scfg.shards = shards;
+      scfg.sampled_promotion = !no_sampled;
+      scfg.coalesce_misses = !no_coalesce;
       obs::Registry metrics;
       RouteService svc(db, scfg, metrics);
       svc.init();
@@ -144,10 +156,13 @@ int main(int argc, char** argv) {
 
       const auto before = svc.adj_stats();
       std::vector<double> q, touched, refetch, ms, db_ms, settled;
-      std::uint64_t sum_q = 0, sum_touched = 0;
+      std::uint64_t sum_q = 0, sum_touched = 0, sum_hits = 0, sum_lookups = 0, sum_coalesced = 0;
       std::mutex mu;
       auto record = [&](const RouteOutcome& o) {
         std::lock_guard lk(mu);
+        sum_hits += o.adj_hits;
+        sum_lookups += o.adj_lookups;
+        sum_coalesced += o.coalesced;
         q.push_back(o.adj_misses);
         touched.push_back(o.units_touched);
         refetch.push_back(o.units_touched ? static_cast<double>(o.adj_misses) / o.units_touched : 0.0);
@@ -157,6 +172,7 @@ int main(int argc, char** argv) {
         sum_q += o.adj_misses;
         sum_touched += o.units_touched;
       };
+      const auto t_start = std::chrono::steady_clock::now();
       if (threads <= 1) {
         for (const auto& p : measured) {
           if (mode == "cold") svc.clear_adj_cache();
@@ -172,25 +188,33 @@ int main(int argc, char** argv) {
           });
         for (auto& t : ts) t.join();
       }
+      const double wall_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
       const auto after = svc.adj_stats();
-      const double lookups = static_cast<double>((after.hits - before.hits) + (after.misses - before.misses));
-      const double hit_ratio = lookups > 0 ? static_cast<double>(after.hits - before.hits) / lookups : 0.0;
+      const double hit_ratio = sum_lookups ? static_cast<double>(sum_hits) / static_cast<double>(sum_lookups) : 0.0;
+      const double routes_per_s = wall_s > 0 ? static_cast<double>(routes) / wall_s : 0.0;
+      const std::size_t eff_shards = impl == "global" ? 1 : shards;
       rows.push_back(fmt::format(
-          R"({{"granularity":"{}","mode":"{}","threads":{},"capacity_nodes":{},"entries":{},"unit_nodes":{},"capacity_frac_of_graph":{:.4f},)"
-          R"("routes":{},"db_queries_per_route":{},"db_queries_total":{},"units_touched_per_route":{},)"
+          R"({{"granularity":"{}","impl":"{}","shards":{},"sampled_promotion":{},"coalesce":{},"mode":"{}","threads":{},)"
+          R"("capacity_nodes":{},"entries":{},"unit_nodes":{},"capacity_frac_of_graph":{:.4f},)"
+          R"("routes":{},"wall_s":{:.3f},"routes_per_s":{:.1f},"db_queries_per_route":{},"db_queries_total":{},)"
+          R"("coalesced_total":{},"units_touched_per_route":{},)"
           R"("refetch_total":{:.3f},"refetch_per_route":{},"adj_hit_ratio":{:.4f},"route_ms":{},"db_ms_per_route":{},)"
-          R"("settled":{},"evictions":{},"verified":{}}})",
-          granularity, mode, threads, cap_nodes, scfg.adj_entries, unit, static_cast<double>(scfg.adj_entries * unit) / g.n,
-          routes, summary_json(q), sum_q, summary_json(touched),
+          R"("settled":{},"evictions":{},"promotions":{},"verified":{}}})",
+          granularity, impl, eff_shards, impl == "sharded" && !no_sampled, impl == "sharded" && !no_coalesce, mode, threads,
+          cap_nodes, scfg.adj_entries, unit, static_cast<double>(scfg.adj_entries * unit) / g.n, routes, wall_s, routes_per_s,
+          summary_json(q), sum_q, sum_coalesced, summary_json(touched),
           sum_touched ? static_cast<double>(sum_q) / static_cast<double>(sum_touched) : 0.0, summary_json(refetch), hit_ratio,
-          summary_json(ms), summary_json(db_ms), summary_json(settled), after.evictions - before.evictions, verify));
+          summary_json(ms), summary_json(db_ms), summary_json(settled), after.evictions - before.evictions,
+          after.promotions - before.promotions, verify));
       const auto qs = summarize(q);
       const auto ts = summarize(ms);
       std::fprintf(stderr,
-                   "  %-5s %-6s cap=%6zu nodes (%5zu entries)  db_q/route mean=%8.1f p50=%7.0f  touched=%6.1f  refetch=%6.3f  "
-                   "hit=%.3f  route p50=%8.2f ms p99=%8.2f ms\n",
-                   granularity.c_str(), mode.c_str(), cap_nodes, scfg.adj_entries, qs.mean, qs.p50, summarize(touched).mean,
-                   sum_touched ? static_cast<double>(sum_q) / static_cast<double>(sum_touched) : 0.0, hit_ratio, ts.p50, ts.p99);
+                   "  %-5s %-7s sh=%-3zu thr=%-2d cap=%6zu (%5zu ent)  db_q/route mean=%8.1f  coalesced=%6llu  refetch=%6.3f  "
+                   "hit=%.3f  %8.1f routes/s  p50=%8.2f ms p99=%8.2f ms\n",
+                   granularity.c_str(), impl.c_str(), eff_shards, threads, cap_nodes, scfg.adj_entries, qs.mean,
+                   static_cast<unsigned long long>(sum_coalesced),
+                   sum_touched ? static_cast<double>(sum_q) / static_cast<double>(sum_touched) : 0.0, hit_ratio, routes_per_s,
+                   ts.p50, ts.p99);
     }
     std::string all = "[\n";
     for (std::size_t i = 0; i < rows.size(); ++i) all += "  " + rows[i] + (i + 1 < rows.size() ? ",\n" : "\n");

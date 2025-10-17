@@ -168,3 +168,5 @@ gtest_discover_tests(loadgen_tests PROPERTIES LABELS loadgen RUN_SERIAL TRUE)
 # ---- benchmarks ----
 add_executable(bench_pools bench/bench_pools.cpp)
 target_link_libraries(bench_pools PRIVATE graphion_core benchmark::benchmark)
+add_executable(bench_adj_cache bench/bench_adj_cache.cpp)
+target_link_libraries(bench_adj_cache PRIVATE graphion_core benchmark::benchmark)
