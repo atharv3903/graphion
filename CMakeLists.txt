@@ -55,6 +55,7 @@ add_library(graphion_core STATIC
   src/obs/metrics.cpp
   src/store/graph_store.cpp
   src/cache/block.cpp
+  src/cache/qsbr.cpp
   src/cache/route_cache.cpp
   src/search/adjacency.cpp
   src/search/dijkstra.cpp
@@ -63,7 +64,7 @@ add_library(graphion_core STATIC
 target_include_directories(graphion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(graphion_core PUBLIC PkgConfig::MYSQLCLIENT fmt::fmt CLI11::CLI11 Threads::Threads)
 set_property(SOURCE src/util/build_info.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  GRAPHION_STAGE=6
+  GRAPHION_STAGE=7
   GRAPHION_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
   GRAPHION_SANITIZER_NAME="${GRAPHION_SANITIZER}")
 
