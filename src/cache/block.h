@@ -38,6 +38,12 @@ class Block {
   // Block `id` of an in-memory graph (tests, tools, oracle comparisons).
   static std::shared_ptr<const Block> from_csr(const CsrGraph& g, std::uint32_t id, std::uint32_t shift);
 
+  // Raw forms (stage 7, QSBR cache): the caller owns the block and frees it with destroy().
+  static const Block* build_raw(std::uint32_t id, std::uint32_t first_node, std::uint32_t node_count,
+                                std::span<const BlockRow> rows);
+  static const Block* from_csr_raw(const CsrGraph& g, std::uint32_t id, std::uint32_t shift);
+  static void destroy(const Block* b) noexcept;
+
   std::uint32_t id() const noexcept { return id_; }
   std::uint32_t first_node() const noexcept { return first_; }
   std::uint32_t node_count() const noexcept { return count_; }

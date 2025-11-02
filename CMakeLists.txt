@@ -138,6 +138,7 @@ add_executable(unit_tests
   tests/unit/test_loadgen_parts.cpp
   tests/unit/test_block_cache.cpp
   tests/unit/test_sharded_cache.cpp
+  tests/unit/test_qsbr.cpp
 )
 target_link_libraries(unit_tests PRIVATE graphion_ingest graphion_loadgen GTest::gtest GTest::gtest_main)
 target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
