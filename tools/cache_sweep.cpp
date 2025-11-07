@@ -93,10 +93,10 @@ int main(int argc, char** argv) {
   app.add_option("--out", out, "Write JSON here instead of stdout");
   app.add_option("--threads", threads, "Shared mode: concurrent searches sharing the cache (default 1)")
       ->check(CLI::Range(1, 64));
-  std::string impl = "sharded";
+  std::string impl = "qsbr";
   std::size_t shards = 16;
   bool no_sampled = false, no_coalesce = false;
-  app.add_option("--impl", impl, "Tier-2 implementation: sharded (default) or global")->check(CLI::IsMember({"sharded", "global"}));
+  app.add_option("--impl", impl, "Tier-2 implementation: qsbr (default), sharded or global")->check(CLI::IsMember({"qsbr", "sharded", "global"}));
   app.add_option("--shards", shards, "Sharded: shard count")->check(CLI::Range(1, 1024));
   app.add_flag("--no-sampled-promotion", no_sampled, "Sharded: promote on every hit");
   app.add_flag("--no-coalesce", no_coalesce, "Sharded: no miss coalescing");
@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
       const std::size_t unit = scfg.granularity == AdjGranularity::Node ? 1 : (std::size_t{1} << block_shift);
       scfg.adj_entries = (cap_nodes + unit - 1) / unit;
       scfg.route_cache = false;
-      scfg.impl = impl == "global" ? AdjCacheImpl::Global : AdjCacheImpl::Sharded;
+      scfg.impl = impl == "global" ? AdjCacheImpl::Global : impl == "sharded" ? AdjCacheImpl::Sharded : AdjCacheImpl::Qsbr;
       scfg.shards = shards;
       scfg.sampled_promotion = !no_sampled;
       scfg.coalesce_misses = !no_coalesce;
@@ -192,20 +192,22 @@ int main(int argc, char** argv) {
       const auto after = svc.adj_stats();
       const double hit_ratio = sum_lookups ? static_cast<double>(sum_hits) / static_cast<double>(sum_lookups) : 0.0;
       const double routes_per_s = wall_s > 0 ? static_cast<double>(routes) / wall_s : 0.0;
-      const std::size_t eff_shards = impl == "global" ? 1 : shards;
+      const std::size_t eff_shards = impl == "sharded" ? shards : 1;
       rows.push_back(fmt::format(
           R"({{"granularity":"{}","impl":"{}","shards":{},"sampled_promotion":{},"coalesce":{},"mode":"{}","threads":{},)"
           R"("capacity_nodes":{},"entries":{},"unit_nodes":{},"capacity_frac_of_graph":{:.4f},)"
           R"("routes":{},"wall_s":{:.3f},"routes_per_s":{:.1f},"db_queries_per_route":{},"db_queries_total":{},)"
           R"("coalesced_total":{},"units_touched_per_route":{},)"
           R"("refetch_total":{:.3f},"refetch_per_route":{},"adj_hit_ratio":{:.4f},"route_ms":{},"db_ms_per_route":{},)"
-          R"("settled":{},"evictions":{},"promotions":{},"verified":{}}})",
-          granularity, impl, eff_shards, impl == "sharded" && !no_sampled, impl == "sharded" && !no_coalesce, mode, threads,
+          R"("settled":{},"evictions":{},"promotions":{},"qsbr_max_retired_bytes":{},"qsbr_freed":{},)"
+          R"("qsbr_budget_bypasses":{},"verified":{}}})",
+          granularity, impl, eff_shards, impl == "sharded" && !no_sampled, impl != "global" && !no_coalesce, mode, threads,
           cap_nodes, scfg.adj_entries, unit, static_cast<double>(scfg.adj_entries * unit) / g.n, routes, wall_s, routes_per_s,
           summary_json(q), sum_q, sum_coalesced, summary_json(touched),
           sum_touched ? static_cast<double>(sum_q) / static_cast<double>(sum_touched) : 0.0, summary_json(refetch), hit_ratio,
           summary_json(ms), summary_json(db_ms), summary_json(settled), after.evictions - before.evictions,
-          after.promotions - before.promotions, verify));
+          after.promotions - before.promotions, svc.qsbr_domain().stats().max_retired_bytes,
+          svc.qsbr_domain().stats().freed_total, svc.qsbr_budget_bypasses(), verify));
       const auto qs = summarize(q);
       const auto ts = summarize(ms);
       std::fprintf(stderr,

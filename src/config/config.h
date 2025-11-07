@@ -29,8 +29,9 @@ struct ServerConfig {
   // "node": one node per entry (the Go v1 design, kept for comparison).
   std::string adj_granularity = "block";
   unsigned block_shift = 7;            // 128 nodes per block
-  // stage 6: tier-2 implementation. "sharded" (default, #4) or "global" (one mutex, stages 3-5).
-  std::string adj_cache = "sharded";
+  // tier-2 implementation: "qsbr" (default, stage 7, #5), "sharded" (stage 6, #4), "global" (stages 3-5).
+  std::string adj_cache = "qsbr";
+  std::size_t qsbr_retire_budget_mb = 64;  // qsbr: retired-but-unfreed memory cap
   std::size_t adj_shards = 16;
   bool sampled_promotion = true;       // --no-sampled-promotion: promote on every hit (exclusive lock)
   unsigned promote_gap_ticks = 1;      // 1 tick ~ 1.05 ms

@@ -29,11 +29,12 @@ std::variant<ServerConfig, ParseExit> parse_config(const std::vector<std::string
   cfg.db.port = 3307;
   apply_env(cfg);  // env provides defaults; flags override
 
-  CLI::App app{"graphion-server: multi-tier routing engine (stage 6)"};
+  CLI::App app{"graphion-server: multi-tier routing engine (stage 7)"};
   bool no_route_cache = false, no_fill_check = false, no_sampled = false, no_coalesce = false;
-  app.add_option("--adj-cache", cfg.adj_cache, "Tier-2 implementation: sharded (default) or global (one mutex)")
-      ->check(CLI::IsMember({"sharded", "global"}));
+  app.add_option("--adj-cache", cfg.adj_cache, "Tier-2 implementation: qsbr (default), sharded or global (one mutex)")
+      ->check(CLI::IsMember({"qsbr", "sharded", "global"}));
   app.add_option("--adj-shards", cfg.adj_shards, "Shards of the sharded cache")->check(CLI::Range(1, 1024));
+  app.add_option("--qsbr-retire-budget-mb", cfg.qsbr_retire_budget_mb, "QSBR: max retired-but-unfreed MB before fills stop evicting")->check(CLI::Range(1, 1 << 16));
   app.add_flag("--no-sampled-promotion", no_sampled, "Sharded: promote on every hit (exact LRU per shard)");
   app.add_option("--promote-gap-ticks", cfg.promote_gap_ticks, "Sharded: min ticks (~1 ms) between promotions of an entry");
   app.add_flag("--no-coalesce", no_coalesce, "Sharded: do not coalesce concurrent misses");

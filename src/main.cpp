@@ -70,7 +70,8 @@ int main(int argc, char** argv) {
     scfg.granularity = cfg.adj_granularity == "node" ? AdjGranularity::Node : AdjGranularity::Block;
     scfg.block_shift = cfg.block_shift;
     scfg.adj_entries = cfg.adj_entries;
-    scfg.impl = cfg.adj_cache == "global" ? AdjCacheImpl::Global : AdjCacheImpl::Sharded;
+    scfg.impl = cfg.adj_cache == "global" ? AdjCacheImpl::Global : cfg.adj_cache == "sharded" ? AdjCacheImpl::Sharded : AdjCacheImpl::Qsbr;
+    scfg.qsbr_retire_budget_bytes = cfg.qsbr_retire_budget_mb << 20;
     scfg.shards = cfg.adj_shards;
     scfg.sampled_promotion = cfg.sampled_promotion;
     scfg.promote_gap_ticks = cfg.promote_gap_ticks;

@@ -110,7 +110,7 @@ TEST(ShardedLru, DefaultsAre16ShardsOf128EntriesSampledAndCoalescing) {
   EXPECT_TRUE(c.options().sampled_promotion);
   EXPECT_TRUE(c.options().coalesce_misses);
   const RouteServiceConfig cfg;
-  EXPECT_EQ(cfg.impl, AdjCacheImpl::Sharded);
+  EXPECT_EQ(cfg.impl, AdjCacheImpl::Qsbr);  // stage 7 default (stage 6: Sharded)
   EXPECT_EQ(cfg.shards, 16u);
 }
 

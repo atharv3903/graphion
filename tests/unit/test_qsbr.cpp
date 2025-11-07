@@ -419,3 +419,53 @@ TEST(QsbrCache, ReadersNeverSeeFreedValuesWhileWritersEvictAndInvalidate) {
     EXPECT_GT(d.stats().freed_total, 1000u);  // reclamation actually happened during the run
   }
 }
+
+namespace {
+CsrGraph ring_graph(std::uint32_t n, std::uint64_t seed) {
+  std::mt19937_64 rng(seed);
+  std::uniform_int_distribution<std::uint32_t> pick(0, n - 1), len(5, 900), spd(10, 80);
+  CsrGraph g;
+  g.n = n;
+  g.first_out.push_back(0);
+  for (std::uint32_t v = 0; v < n; ++v) {
+    std::vector<std::uint32_t> out{(v + 1) % n};
+    for (int k = 0; k < 2; ++k)
+      if (auto dd = pick(rng); dd != v) out.push_back(dd);
+    for (auto dd : out) {
+      g.dst.push_back(dd);
+      g.length_m.push_back(len(rng));
+      g.speed_kmph.push_back(static_cast<std::uint8_t>(spd(rng)));
+    }
+    g.first_out.push_back(static_cast<std::uint32_t>(g.dst.size()));
+  }
+  g.m = static_cast<std::uint32_t>(g.dst.size());
+  return g;
+}
+}  // namespace
+
+TEST(QsbrCache, EightThreadsRouteOverATinyQsbrBlockCacheAndMatchTheOracle) {
+  const auto g = ring_graph(2000, 41);
+  const std::uint32_t shift = 5;
+  QsbrDomain d;
+  QsbrCacheOptions o;
+  o.keys = block_count(g.n, shift);
+  o.capacity = 6;  // far below a search's working set: constant eviction and reclamation
+  QsbrCache<Block> cache(d, o);
+  std::atomic<int> mismatches{0};
+  std::vector<std::thread> ts;
+  for (int t = 0; t < 8; ++t)
+    ts.emplace_back([&, t] {
+      std::mt19937_64 rng(static_cast<std::uint64_t>(t) + 9);
+      std::uniform_int_distribution<std::uint32_t> pick(0, g.n - 1);
+      for (int i = 0; i < 40; ++i) {
+        const auto s = pick(rng), dd = pick(rng);
+        QsbrDomain::Guard online(d);
+        QsbrAdjacency<Block> adj(cache, [&](std::uint32_t b) { return Block::from_csr_raw(g, b, shift); }, shift);
+        const auto r = dijkstra(g.n, s, dd, adj);
+        if (!r.found || r.cost_ms != oracle::shortest_cost(g, s, dd)) ++mismatches;
+      }
+    });
+  for (auto& t : ts) t.join();
+  EXPECT_EQ(mismatches.load(), 0);
+  EXPECT_GT(d.stats().freed_total, 0u);
+}

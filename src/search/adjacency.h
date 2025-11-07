@@ -19,6 +19,8 @@
 #include "cache/adj_cache.h"
 #include "cache/block.h"
 #include "cache/checked_lru.h"
+#include "cache/qsbr_cache.h"
+#include "cache/qsbr_traits.h"
 #include "cache/unit_cache.h"
 #include "graph/csr_graph.h"
 #include "store/graph_store.h"
@@ -107,6 +109,66 @@ class CsrAdjacency final : public AdjacencySource {
 
  private:
   std::vector<AdjCache::Value> lists_;
+};
+
+// Stage 7: over a QsbrCache (V = Block with shift = block shift, or V = AdjList with shift = 0).
+// Returns raw spans with NO owner: the caller must be inside a QsbrDomain online section for the
+// whole time it uses them (RouteService::route holds a Guard around the search). Values that were
+// loaded but never shared (QsbrCache::Fill::private_value) are freed when this object dies, which
+// happens inside that section.
+template <class V>
+class QsbrAdjacency final : public AdjacencySource {
+ public:
+  using Loader = std::function<const V*(std::uint32_t key)>;
+  QsbrAdjacency(QsbrCache<V>& cache, Loader load, std::uint32_t shift)
+      : cache_(cache), load_(std::move(load)), shift_(shift) {}
+  ~QsbrAdjacency() override {
+    for (const V* p : private_) QsbrTraits<V>::destroy(p);
+  }
+  QsbrAdjacency(const QsbrAdjacency&) = delete;
+  QsbrAdjacency& operator=(const QsbrAdjacency&) = delete;
+
+  // Every kQuiescentEvery lookups this source declares a quiescent point (QsbrDomain::quiescent).
+  // Safe because the caller (Dijkstra) never keeps a span from an earlier neighbors() call: each
+  // call starts a new expansion and the previous one's edges are dead. 0 = only at request end.
+  static constexpr std::uint32_t kQuiescentEvery = 256;
+  std::uint32_t quiescent_every = kQuiescentEvery;
+
+  Neighbors neighbors(std::uint32_t node) override {
+    if (quiescent_every != 0 && ++since_quiescent_ >= quiescent_every) {
+      cache_.domain().quiescent();  // nothing from earlier calls is still in use
+      since_quiescent_ = 0;
+    }
+    ++counters.lookups;
+    const std::uint32_t key = node >> shift_;
+    if (touched_.touch(key)) ++counters.units_touched;
+    if (const V* p = cache_.get(key)) {
+      ++counters.hits;
+      return {QsbrTraits<V>::edges(p, node), nullptr};
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto f = cache_.fill(
+        key, [&] { return load_(key); },
+        after_load_hook ? std::function<void()>([&] { after_load_hook(key); }) : std::function<void()>());
+    counters.load_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    if (f.loaded) ++counters.misses;
+    if (f.waited) ++counters.coalesced;
+    if (!f.loaded && !f.waited) ++counters.hits;
+    if (f.rejected) ++counters.rejected_fills;
+    if (f.private_value) private_.push_back(f.value);
+    return {QsbrTraits<V>::edges(f.value, node), nullptr};
+  }
+
+  std::function<void(std::uint32_t key)> after_load_hook;
+  AdjacencyCounters counters;
+
+ private:
+  QsbrCache<V>& cache_;
+  Loader load_;
+  std::uint32_t shift_;
+  std::uint32_t since_quiescent_ = 0;
+  TouchSet touched_;
+  std::vector<const V*> private_;
 };
 
 }  // namespace graphion

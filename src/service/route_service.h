@@ -30,15 +30,17 @@ namespace graphion {
 enum class AdjGranularity { Node, Block };
 const char* to_string(AdjGranularity g) noexcept;
 
-// Tier-2 implementation (stage 6): one global mutex (stages 3-5) or the sharded cache (#4).
-enum class AdjCacheImpl { Global, Sharded };
+// Tier-2 implementation: one global mutex (stages 3-5), the sharded cache (#4, stage 6), or the
+// lock-free-read QSBR cache (#5, stage 7, default).
+enum class AdjCacheImpl { Global, Sharded, Qsbr };
 const char* to_string(AdjCacheImpl i) noexcept;
 
 struct RouteServiceConfig {
   AdjGranularity granularity = AdjGranularity::Block;
   std::size_t adj_entries = 2048;  // entries: nodes (node granularity) or blocks (block granularity)
   std::uint32_t block_shift = kDefaultBlockShift;
-  AdjCacheImpl impl = AdjCacheImpl::Sharded;
+  AdjCacheImpl impl = AdjCacheImpl::Qsbr;
+  std::size_t qsbr_retire_budget_bytes = 64u << 20;  // qsbr only
   std::size_t shards = 16;           // sharded only
   bool sampled_promotion = true;     // sharded only
   std::uint32_t promote_gap_ticks = 1;
@@ -89,6 +91,8 @@ class RouteService {
   UnitCache<AdjList>& node_cache();  // node granularity only (throws std::logic_error otherwise)
   UnitCache<Block>& block_cache();   // block granularity only
   std::uint64_t adj_hits_total() const noexcept { return adj_hits_.value(); }
+  QsbrDomain& qsbr_domain() noexcept { return qsbr_; }
+  std::uint64_t qsbr_budget_bypasses() const;
   RouteCache& route_cache() noexcept { return routes_; }
   const RouteServiceConfig& config() const noexcept { return cfg_; }
 
@@ -99,8 +103,14 @@ class RouteService {
   DbPool& db_;
   RouteServiceConfig cfg_;
   GraphMeta meta_;
-  std::unique_ptr<UnitCache<AdjList>> node_cache_;  // exactly one of these two exists
+  // QSBR domain first: destroyed after the caches, so it frees whatever they retired last.
+  QsbrDomain qsbr_;
+  // Exactly one cache exists: per granularity, either a UnitCache (global/sharded, built in the
+  // constructor) or a QsbrCache (built in init(), which learns the key space from graph_meta).
+  std::unique_ptr<UnitCache<AdjList>> node_cache_;
   std::unique_ptr<UnitCache<Block>> block_cache_;
+  std::unique_ptr<QsbrCache<AdjList>> qsbr_node_;
+  std::unique_ptr<QsbrCache<Block>> qsbr_block_;
   RouteCache routes_;
 
   // Metrics recorded on the request path.
