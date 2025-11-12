@@ -5,6 +5,25 @@ DROP TABLE IF EXISTS edges;
 DROP TABLE IF EXISTS nodes;
 DROP TABLE IF EXISTS edges_v1;
 DROP TABLE IF EXISTS graph_meta;
+DROP TABLE IF EXISTS graph_changelog;
+
+-- Stage 8 (#6): durable changelog. seq IS the graph epoch: writers serialise on the graph_meta
+-- 'epoch' row (SELECT ... FOR UPDATE), so seq order = commit order, with no gaps. Not AUTO_INCREMENT:
+-- auto-increment ids are allocated at insert time, but transactions commit in another order, so a
+-- tailer reading "seq > last" could skip a late-committing lower id forever.
+-- One transaction = one seq; a batch of edges shares it (pos = position in the batch).
+-- Cost columns: 4294967295 = closed.
+CREATE TABLE graph_changelog (
+  seq         BIGINT UNSIGNED   NOT NULL,
+  pos         SMALLINT UNSIGNED NOT NULL,
+  edge_id     INT UNSIGNED      NOT NULL,
+  src_node    INT UNSIGNED      NOT NULL,
+  dst_node    INT UNSIGNED      NOT NULL,
+  old_cost_ms INT UNSIGNED      NOT NULL,
+  new_cost_ms INT UNSIGNED      NOT NULL,
+  created_at  TIMESTAMP(3)      NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (seq, pos)
+) ENGINE=InnoDB;
 
 -- Dense node ids 0..N-1 in Hilbert order: consecutive ids are spatial neighbours.
 CREATE TABLE nodes (

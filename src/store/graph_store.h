@@ -41,7 +41,22 @@ struct EdgeUpdateResult {
   bool found = false;
   std::uint32_t src_node = 0, dst_node = 0, speed_kmph = 0;
   bool closed = false;
+  std::uint64_t epoch = 0;  // stage 8: changelog seq of the transaction that applied it (0 = not applied)
 };
+
+// Stage 8: a batch applied in ONE transaction under ONE epoch.
+struct UpdateBatchResult {
+  std::uint64_t epoch = 0;  // the new epoch; unchanged (= the committed epoch) if no edge was found
+  std::vector<EdgeUpdateResult> results;  // one per input update, same order
+};
+
+// Stage 8: one row of graph_changelog.
+struct ChangeRow {
+  std::uint64_t seq = 0;
+  std::uint32_t pos = 0, edge_id = 0, src_node = 0, dst_node = 0, old_cost_ms = 0, new_cost_ms = 0;
+  std::int64_t created_ms = 0;  // commit-time timestamp (ms since the Unix epoch), from MySQL
+};
+constexpr std::uint32_t kClosedCost = 0xFFFFFFFFu;
 
 namespace graph_store {
 
@@ -54,10 +69,27 @@ AdjList load_adjacency(mysql::Connection& c, std::uint32_t node);
 // nodes are physically contiguous (stage 2 schema). Used to build a cache Block (stage 5).
 std::vector<BlockRow> load_block_rows(mysql::Connection& c, std::uint32_t first, std::uint32_t count);
 
-// Applies the update in one transaction (row locked with SELECT ... FOR UPDATE, then UPDATE).
-// Returns found=false if no such edge. The caller invalidates caches AFTER this returns (= after
-// commit): invalidating before commit would let a concurrent reader re-cache the old row.
+// Stage 8 write transaction (#6), one transaction for the whole batch:
+//   START TRANSACTION
+//   SELECT v FROM graph_meta WHERE k='epoch' FOR UPDATE      -- writers serialise here: seq = v + 1
+//   per update: SELECT ... FROM edges WHERE edge_id=? FOR UPDATE; UPDATE edges ...;
+//               INSERT INTO graph_changelog (seq, pos, ...)  -- old/new travel cost
+//   UPDATE graph_meta SET v = seq WHERE k='epoch'            -- only if at least one edge was found
+//   COMMIT
+// Caches are NOT invalidated here: every server's changelog tailer does that after the commit
+// (stage 3's argument for invalidating after commit still holds, just later). Unknown edges get
+// found=false; a batch with no known edge rolls back and leaves the epoch unchanged.
+// Throws std::invalid_argument (before touching the DB) for a speed outside 1..255.
+UpdateBatchResult apply_updates(mysql::Connection& c, const std::vector<EdgeUpdate>& updates);
+
+// One update = a batch of one (kept for the single-edge API and the earlier tests).
 EdgeUpdateResult update_edge(mysql::Connection& c, const EdgeUpdate& u);
+
+// The committed graph epoch (graph_meta 'epoch'): every changelog seq <= it is committed.
+std::uint64_t committed_epoch(mysql::Connection& c);
+
+// Changelog rows with after < seq <= upto, in (seq, pos) order.
+std::vector<ChangeRow> read_changes(mysql::Connection& c, std::uint64_t after, std::uint64_t upto);
 
 std::optional<std::uint32_t> node_by_osm(mysql::Connection& c, std::int64_t osm_id);
 
