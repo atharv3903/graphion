@@ -40,6 +40,10 @@ struct ServerConfig {
   bool route_cache = true;             // --no-route-cache disables tier 1 (experiments)
   bool epoch_checked_fills = true;     // --no-fill-check reproduces v1's stale-fill race (experiments only)
   bool enable_debug = false;           // exposes POST /debug/cache/clear
+  // stage 8: changelog tailer and read-your-writes
+  unsigned tail_interval_ms = 50;      // tailer poll period = bound on staleness across servers
+  unsigned min_epoch_timeout_ms = 2000;  // /v1/route?min_epoch= waits at most this long
+  unsigned ready_max_tailer_age_ms = 2000;  // /readyz fails if the tailer has not polled for longer
 };
 
 struct ParseExit {  // returned when parsing printed help or an error

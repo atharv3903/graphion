@@ -29,8 +29,12 @@ std::variant<ServerConfig, ParseExit> parse_config(const std::vector<std::string
   cfg.db.port = 3307;
   apply_env(cfg);  // env provides defaults; flags override
 
-  CLI::App app{"graphion-server: multi-tier routing engine (stage 7)"};
+  CLI::App app{"graphion-server: multi-tier routing engine (stage 8)"};
   bool no_route_cache = false, no_fill_check = false, no_sampled = false, no_coalesce = false;
+  app.add_option("--tail-interval-ms", cfg.tail_interval_ms, "Changelog tailer poll period (ms)")->check(CLI::Range(1, 60000));
+  app.add_option("--min-epoch-timeout-ms", cfg.min_epoch_timeout_ms, "Max wait for ?min_epoch= (ms)")->check(CLI::Range(0, 60000));
+  app.add_option("--ready-max-tailer-age-ms", cfg.ready_max_tailer_age_ms, "/readyz fails if the tailer is older (ms)")
+      ->check(CLI::Range(1, 600000));
   app.add_option("--adj-cache", cfg.adj_cache, "Tier-2 implementation: qsbr (default), sharded or global (one mutex)")
       ->check(CLI::IsMember({"qsbr", "sharded", "global"}));
   app.add_option("--adj-shards", cfg.adj_shards, "Shards of the sharded cache")->check(CLI::Range(1, 1024));

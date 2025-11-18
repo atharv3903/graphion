@@ -41,6 +41,12 @@ class RouteCache {
 
   std::uint64_t epoch() const noexcept { return epoch_.load(std::memory_order_acquire); }
   std::uint64_t bump_epoch() noexcept { return epoch_.fetch_add(1, std::memory_order_acq_rel) + 1; }
+  // Stage 8: the route epoch follows the changelog (applied_seq). Monotonic: never moves backwards.
+  void advance_epoch(std::uint64_t e) noexcept {
+    std::uint64_t cur = epoch_.load(std::memory_order_acquire);
+    while (cur < e && !epoch_.compare_exchange_weak(cur, e, std::memory_order_acq_rel, std::memory_order_acquire)) {
+    }
+  }
 
   Value get(std::uint32_t src, std::uint32_t dst);  // nullptr on miss or stale
   void put(std::uint32_t src, std::uint32_t dst, Value v);  // ignored if v->epoch is already outdated

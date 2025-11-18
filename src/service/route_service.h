@@ -3,18 +3,25 @@
 // the in-process tools (route_bench, cache_sweep), so measured behaviour is the server's behaviour.
 //
 //   route(src, dst):  T1 route cache -> (miss) Dijkstra over the T2 adjacency cache -> (miss) MySQL
-//   update_edge(...): MySQL transaction, THEN invalidate the source node's adjacency (its node entry
-//                     or its whole block) and bump the route-cache epoch (order matters, checked_lru.h)
+//   update_edge(...): stage 8: one serialised MySQL transaction that also writes graph_changelog
+//                     (seq = new epoch). Every process's tailer then reads the changelog and, after
+//                     the commit, invalidates the source node's adjacency (node entry or block) and
+//                     advances the route-cache epoch to the seq (order matters, checked_lru.h).
 //
 // Tier 2 granularity (stage 5, scope item #3):
 //   block (default)  one entry = out-edges of 128 consecutive (Hilbert-ordered) nodes, loaded with
 //                    one range query; 2,048 entries hold 262,144 nodes
 //   node             one entry = one node (the Go v1 design); 2,048 entries hold 2,048 nodes
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <thread>
+#include <vector>
 
 #include "cache/adj_cache.h"
 #include "cache/block.h"
@@ -49,6 +56,11 @@ struct RouteServiceConfig {
   bool route_cache = true;
   bool epoch_checked_fills = true;
   unsigned db_acquire_timeout_ms = 200;
+  // Stage 8 (#6): changelog tailer. Every server process tails graph_changelog and invalidates its
+  // own caches; updates themselves never invalidate (one path for local and remote changes).
+  bool tailer = true;                                // false: call tail_once() yourself (tests)
+  std::chrono::milliseconds tail_interval{50};       // poll period (bounded staleness)
+  std::uint64_t tail_max_seqs = 500;                 // per poll
 };
 
 struct RouteOutcome {
@@ -65,8 +77,12 @@ struct RouteOutcome {
 class RouteService {
  public:
   RouteService(DbPool& db, RouteServiceConfig cfg, obs::Registry& metrics);
+  ~RouteService();
+  RouteService(const RouteService&) = delete;
+  RouteService& operator=(const RouteService&) = delete;
 
-  // Reads graph_meta (node count). Call once before routing.
+  // Reads graph_meta (node count), sets applied_seq to the committed epoch (catch-up: the caches
+  // start empty, so nothing older can be stale) and starts the tailer. Call once before routing.
   void init();
   std::uint32_t node_count() const noexcept { return meta_.node_count; }
   const GraphMeta& meta() const noexcept { return meta_; }
@@ -78,7 +94,21 @@ class RouteService {
   // failure, std::runtime_error if no DB connection could be acquired in time.
   RouteOutcome route(std::uint32_t src, std::uint32_t dst);
 
-  EdgeUpdateResult update_edge(const EdgeUpdate& u);
+  // Stage 8: one serialised transaction with a changelog row per edge, all under one new epoch.
+  // Does not invalidate anything itself; it wakes this process's tailer. wait_applied = return only
+  // after this process has applied the epoch (read-your-writes on this server), up to 2 s.
+  UpdateBatchResult apply_updates(const std::vector<EdgeUpdate>& updates, bool wait_applied = false);
+  EdgeUpdateResult update_edge(const EdgeUpdate& u, bool wait_applied = false);
+
+  // Read-your-writes across servers: block until applied_seq >= e or the timeout passes.
+  bool wait_applied(std::uint64_t e, std::chrono::milliseconds timeout);
+  std::uint64_t applied_epoch() const noexcept { return applied_.load(std::memory_order_acquire); }
+  // One tailer step (also what the tailer thread runs): apply every committed change not yet applied
+  // (up to tail_max_seqs). Returns the number of changelog rows applied. Thread-safe.
+  std::size_t tail_once();
+  double tailer_last_poll_age_seconds() const;
+  void stop_tailer();
+
   std::optional<std::uint32_t> node_by_osm(std::int64_t osm_id);
   void clear_caches();
   void clear_adj_cache();
@@ -129,6 +159,29 @@ class RouteService {
   obs::Histogram& settled_nodes_;
   obs::Histogram& units_touched_;
   obs::Histogram& db_queries_per_route_;
+  // Stage 8: tailer.
+  obs::Histogram& tailer_lag_;      // commit (changelog created_at) -> applied in this process
+  obs::Counter& rows_applied_;
+  obs::Counter& seqs_applied_;
+  obs::Counter& gaps_;
+  obs::Counter& tailer_errors_;
+
+  void invalidate_unit(std::uint32_t src_node);
+  void publish_applied(std::uint64_t seq);
+  void kick_tailer();
+  void tailer_loop();
+
+  std::atomic<std::uint64_t> applied_{0};
+  std::atomic<std::uint64_t> last_committed_seen_{0};
+  std::atomic<std::int64_t> last_poll_ns_{0};
+  std::mutex applied_mu_;
+  std::condition_variable applied_cv_;
+  std::mutex tail_mu_;  // serialises tail_once()
+  std::mutex kick_mu_;
+  std::condition_variable kick_cv_;
+  bool kicked_ = false;  // guarded by kick_mu_
+  std::atomic<bool> stop_{false};
+  std::thread tailer_;
 };
 
 }  // namespace graphion
