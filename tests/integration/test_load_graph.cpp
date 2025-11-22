@@ -45,7 +45,7 @@ TEST(LoadGraph, FixtureLoadsAndVerifies) {
 
 TEST(LoadGraph, SchemaSplitter) {
   auto stmts = ingest::split_sql_file(std::string(GRAPHION_SOURCE_DIR) + "/sql/schema_v2.sql");
-  ASSERT_EQ(stmts.size(), 8u);  // 4 DROP + 4 CREATE
+  ASSERT_EQ(stmts.size(), 10u);  // 5 DROP + 5 CREATE (stage 8 added graph_changelog)
   EXPECT_EQ(stmts[0].rfind("DROP TABLE", 0), 0u);
   for (const auto& s : stmts) EXPECT_NE(s.back(), ';');
 }

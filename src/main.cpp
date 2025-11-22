@@ -80,6 +80,7 @@ int main(int argc, char** argv) {
     scfg.route_cache = cfg.route_cache;
     scfg.epoch_checked_fills = cfg.epoch_checked_fills;
     scfg.db_acquire_timeout_ms = cfg.db_acquire_timeout_ms;
+    scfg.tail_interval = std::chrono::milliseconds(cfg.tail_interval_ms);
     RouteService service(db, scfg, metrics);
     try {
       service.init();
@@ -97,7 +98,14 @@ int main(int argc, char** argv) {
     metrics.counter_fn("graphion_db_pool_waits_total", "Acquires that had to wait for a connection",
                        [&db] { return static_cast<double>(db.stats().waits); });
 
-    AppContext ctx{cfg, db, workers};
+    // Readiness also requires a live changelog tailer (stage 8): a server that cannot see updates
+    // must not take traffic, because it would serve routes on an outdated graph without bound.
+    AppContext ctx{cfg, db, workers, [&service, &cfg]() -> std::string {
+                     const double age = service.tailer_last_poll_age_seconds();
+                     if (age * 1000.0 > cfg.ready_max_tailer_age_ms)
+                       return "changelog tailer has not polled for " + std::to_string(age) + " s";
+                     return {};
+                   }};
     register_health_routes(ctx);
     RouteApiContext rctx{cfg, service, workers, metrics};
     register_route_routes(rctx);

@@ -70,6 +70,14 @@ void register_health_routes(AppContext& ctx) {
             (*lease)->ping();
             const auto us =
                 std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+            if (ctx.not_ready_reason) {
+              if (auto why = ctx.not_ready_reason(); !why.empty()) {
+                body["status"] = "not_ready";
+                body["reason"] = why;
+                (*shared_cb)(json(body, drogon::k503ServiceUnavailable));
+                return;
+              }
+            }
             body["status"] = "ready";
             body["db_ping_us"] = Json::Int64(us);
             (*shared_cb)(json(body, drogon::k200OK));

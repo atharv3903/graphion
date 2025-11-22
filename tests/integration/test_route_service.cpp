@@ -139,14 +139,14 @@ void updates_change_routes(const RouteServiceConfig& cfg) {
   const auto epoch0 = svc.route_cache().epoch();
 
   // Slow the road down: the route's cost must follow the oracle on the modified graph.
-  ASSERT_TRUE(svc.update_edge(EdgeUpdate{e13, 5u, std::nullopt}).found);
+  ASSERT_TRUE(svc.update_edge(EdgeUpdate{e13, 5u, std::nullopt}, /*wait_applied=*/true).found);
   EXPECT_EQ(svc.route_cache().epoch(), epoch0 + 1);
   const auto slow = svc.route(n1, n3);
   EXPECT_FALSE(slow.route_cache_hit);  // epoch bump discarded the cached route
   EXPECT_EQ(slow.route->cost_ms, oracle::shortest_cost(modified(g, e13, 5u, false), n1, n3));
 
   // Close it: the route must detour around the roundabout, matching the oracle.
-  ASSERT_TRUE(svc.update_edge(EdgeUpdate{e13, std::nullopt, true}).found);
+  ASSERT_TRUE(svc.update_edge(EdgeUpdate{e13, std::nullopt, true}, true).found);
   const auto closed = svc.route(n1, n3);
   const auto expect = oracle::shortest_cost(modified(g, e13, std::nullopt, true), n1, n3);
   EXPECT_EQ(closed.route->cost_ms, expect);
