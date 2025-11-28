@@ -1,0 +1,1 @@
+{"threads":8,"batch":10,"txns":800,"wall_s":10.252,"txns_per_s":78.0,"edges_per_s":780.3,"epochs_added":800,"latency_ms":{"p50":99.163,"p90":115.065,"p99":144.032,"max":175.226}}

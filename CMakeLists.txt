@@ -92,7 +92,8 @@ add_executable(load_graph tools/load_graph.cpp)
 target_link_libraries(load_graph PRIVATE graphion_ingest)
 add_executable(adjprobe tools/adjprobe.cpp)
 target_link_libraries(adjprobe PRIVATE graphion_core)
-
+add_executable(update_bench tools/update_bench.cpp)
+target_link_libraries(update_bench PRIVATE graphion_core)
 add_executable(cache_sweep tools/cache_sweep.cpp)
 target_link_libraries(cache_sweep PRIVATE graphion_core)
 add_executable(route_bench tools/route_bench.cpp)
@@ -146,12 +147,9 @@ target_compile_definitions(unit_tests PRIVATE ${GRAPHION_TEST_DEFS})
 # A GTEST_SKIP() exits with status 0; without this, ctest would count a skipped test as passed.
 gtest_discover_tests(unit_tests PROPERTIES LABELS unit SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
 
-add_executable(integration_tests
-  tests/integration/test_mysql.cpp
-  tests/integration/test_db_pool.cpp
-  tests/integration/test_load_graph.cpp
-  tests/integration/test_route_service.cpp
-)
+add_executable(integration_tests tests/integration/test_mysql.cpp tests/integration/test_db_pool.cpp
+                                 tests/integration/test_load_graph.cpp tests/integration/test_route_service.cpp
+                                 tests/integration/test_changelog.cpp)
 target_link_libraries(integration_tests PRIVATE graphion_ingest GTest::gtest GTest::gtest_main)
 target_compile_definitions(integration_tests PRIVATE ${GRAPHION_TEST_DEFS})
 # Integration tests share one MySQL database (graphion_test) and several of them drop/reload its tables;
