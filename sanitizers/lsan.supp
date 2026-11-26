@@ -1,0 +1,4 @@
+# LeakSanitizer suppressions.
+# libmysqlclient (system, uninstrumented) keeps process-lifetime allocations (charset tables, TLS state)
+# that it frees only partially at mysql_library_end(). Not our leaks.
+leak:libmysqlclient.so

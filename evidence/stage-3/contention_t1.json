@@ -1,0 +1,9 @@
+{"config":{"pairs":400,"threads":1,"adj_entries":16384,"route_cache":true,"graph_nodes":11595},
+ "verified_routes":0,
+ "phases":[
+  {"phase":"cold","routes":400,"wall_s":1.826,"routes_per_s":219.0,"route_cache_hits":0,"not_found":0,"db_adj_queries":11595,"db_queries_per_1k_routes":28987.5,"adj_hit_ratio":0.9949,"mean_settled_per_computed_route":5693.5,"mean_db_ms_per_computed_route":3.960,"latency_us":{"count":400,"min":1.534,"mean":4565.056,"p50":615.133,"p90":1094.412,"p99":175757.803,"p999":375479.697,"max":375479.697}},
+  {"phase":"warm_repeat","routes":400,"wall_s":0.000,"routes_per_s":1531710.2,"route_cache_hits":400,"not_found":0,"db_adj_queries":0,"db_queries_per_1k_routes":0.0,"adj_hit_ratio":0.0000,"mean_settled_per_computed_route":0.0,"mean_db_ms_per_computed_route":0.000,"latency_us":{"count":400,"min":0.047,"mean":0.165,"p50":0.146,"p90":0.260,"p99":0.516,"p999":0.597,"max":0.597}},
+  {"phase":"warm_adj","routes":400,"wall_s":0.223,"routes_per_s":1792.0,"route_cache_hits":0,"not_found":0,"db_adj_queries":0,"db_queries_per_1k_routes":0.0,"adj_hit_ratio":1.0000,"mean_settled_per_computed_route":5693.5,"mean_db_ms_per_computed_route":0.000,"latency_us":{"count":400,"min":1.074,"mean":557.257,"p50":574.460,"p90":1020.719,"p99":1160.978,"p999":1209.741,"max":1209.741}},
+  {"phase":"warm_new","routes":400,"wall_s":0.229,"routes_per_s":1743.3,"route_cache_hits":0,"not_found":0,"db_adj_queries":0,"db_queries_per_1k_routes":0.0,"adj_hit_ratio":1.0000,"mean_settled_per_computed_route":5718.5,"mean_db_ms_per_computed_route":0.000,"latency_us":{"count":400,"min":4.172,"mean":572.641,"p50":559.748,"p90":1025.286,"p99":1266.377,"p999":1475.022,"max":1475.022}}
+ ],
+ "adj_cache_final":{"size":11595,"evictions":0,"stale_rejects":0}}
